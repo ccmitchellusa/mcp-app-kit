@@ -1,12 +1,35 @@
 <!doctype html>
 <title>Fake MCP host — drive an app without a real client</title>
+<!-- The harness uses the kit's OWN theme. It had hardcoded a light chrome with no
+     text colour, so on a dark system the browser's default light text landed on a
+     light panel and the app beside it rendered dark — the exact polarity mismatch
+     docs/architecture.md warns about, committed by the kit itself.
+
+     Note the harness is the HOST here, so it does not consume --color-* (those are
+     what a host SENDS). It uses --app-* for its own chrome, which is also the point:
+     the same palette serves a plain page and an embedded app. -->
+<link rel="stylesheet" href="../../src/theme.css">
 <style>
-  body { font: 14px system-ui; margin: 0; display: grid; grid-template-columns: 22rem 1fr; height: 100vh; }
-  aside { padding: 1rem; border-right: 1px solid #ccc; overflow: auto; background: #f6f8f8; }
-  iframe { border: 0; width: 100%; height: 100%; }
-  button { font: inherit; margin: 0 .3rem .4rem 0; padding: .35rem .6rem; }
-  pre { background: #fff; border: 1px solid #ddd; padding: .5rem; font-size: 11px; max-height: 14rem; overflow: auto; }
-  h1 { font-size: 1rem; } h2 { font-size: .8rem; text-transform: uppercase; color: #555; margin: 1.2rem 0 .4rem; }
+  body { font: 14px var(--app-font, system-ui); margin: 0; display: grid;
+         grid-template-columns: 22rem 1fr; height: 100vh;
+         background: var(--app-bg); color: var(--app-text); }
+  aside { padding: 1rem; overflow: auto; background: var(--app-surface-2);
+          border-right: 1px solid var(--app-border); }
+  iframe { border: 0; width: 100%; height: 100%; background: var(--app-bg); }
+  button { font: inherit; margin: 0 .3rem .4rem 0; padding: .35rem .6rem;
+           background: var(--app-surface); color: var(--app-text);
+           border: 1px solid var(--app-border); border-radius: var(--app-radius);
+           cursor: pointer; }
+  button:hover { border-color: var(--app-accent); }
+  button:focus-visible { outline: 2px solid var(--app-ring); outline-offset: 1px; }
+  pre { background: var(--app-surface); border: 1px solid var(--app-border);
+        border-radius: var(--app-radius); padding: .5rem; font-family: var(--app-mono);
+        font-size: 11px; max-height: 14rem; overflow: auto; color: var(--app-text); }
+  code { font-family: var(--app-mono); }
+  h1 { font-size: 1rem; }
+  h2 { font-size: .8rem; text-transform: uppercase; color: var(--app-muted);
+       margin: 1.2rem 0 .4rem; letter-spacing: .04em; }
+  p, small { color: var(--app-muted); }
 </style>
 <aside>
   <h1>Fake host</h1>
