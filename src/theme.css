@@ -28,16 +28,38 @@
  */
 
 :root {
+  /* `color-scheme` is DRIVEN BY THE HOST when one is present: the bridge sets it from
+     `hostContext.theme`. Standalone, the browser resolves it from the OS. Everything
+     below keys off it. */
   color-scheme: light dark;
 
+  /* Every fallback uses light-dark(), which is what the spec's own example values do
+     (`light-dark(#ffffff, #171717)`).
+     -------------------------------------------------------------------------------
+     WHY THIS MATTERS, and why a @media (prefers-color-scheme) block was WRONG here:
+
+     A host may send only SOME variables -- 4 of the 11 below is a realistic case.
+     With a media query, the unsupplied ones resolved against the OS scheme while the
+     supplied ones carried the HOST's. On a dark OS with a light host theme that gave
+     a light page background with dark card surfaces under dark text: a MIXED-POLARITY
+     palette, unreadable, and nothing errors.
+
+     light-dark() removes the failure by construction. Both polarities live in the
+     value, and `color-scheme` -- which the host sets -- decides. Partial theming can
+     no longer straddle the line.
+     -------------------------------------------------------------------------------
+     Support: Chrome 123+, Safari 17.5+, Firefox 120+. MCP hosts are modern engines;
+     if you must support older, add a @supports fallback rather than reinstating the
+     media query. */
+
   /* --- surfaces ------------------------------------------------------------ */
-  --app-bg: var(--color-background-primary, #f6f8f8);
-  --app-surface: var(--color-background-secondary, #ffffff);
-  --app-surface-2: var(--color-background-tertiary, #eef3f4);
+  --app-bg: var(--color-background-primary, light-dark(#f6f8f8, #0f1518));
+  --app-surface: var(--color-background-secondary, light-dark(#ffffff, #182126));
+  --app-surface-2: var(--color-background-tertiary, light-dark(#eef3f4, #11191d));
 
   /* --- text ---------------------------------------------------------------- */
-  --app-text: var(--color-text-primary, #132024);
-  --app-muted: var(--color-text-secondary, #52676f);
+  --app-text: var(--color-text-primary, light-dark(#132024, #edf5f7));
+  --app-muted: var(--color-text-secondary, light-dark(#52676f, #abc0c8));
 
   /* Aliases. Components in the wild read several names for "the text colour";
      define them all rather than discovering at render time which one a component
@@ -46,44 +68,24 @@
   --app-ink: var(--app-text);
 
   /* --- lines + focus ------------------------------------------------------- */
-  --app-border: var(--color-border-primary, #c9d5d9);
-  --app-ring: var(--color-border-info, #2d83a8);
+  --app-border: var(--color-border-primary, light-dark(#c9d5d9, #344a54));
+  --app-ring: var(--color-border-info, light-dark(#2d83a8, #7fd0f3));
 
   /* --- semantic ------------------------------------------------------------ */
-  --app-accent: var(--color-text-info, #2d83a8);
-  --app-danger: var(--color-text-danger, #c53030);
-  --app-success: var(--color-text-success, #2e8b6f);
-  --app-warn: var(--color-text-warning, #b56700);
+  --app-accent: var(--color-text-info, light-dark(#2d83a8, #7fd0f3));
+  --app-danger: var(--color-text-danger, light-dark(#c53030, #f08a82));
+  --app-success: var(--color-text-success, light-dark(#2e8b6f, #6fd3b1));
+  --app-warn: var(--color-text-warning, light-dark(#b56700, #e0a45a));
 
   /* --- shape + type -------------------------------------------------------- */
   --app-radius: 12px;
-  --app-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --app-font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
   --app-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   background: var(--app-bg);
   color: var(--app-text);
   font-family: var(--app-font);
   line-height: 1.45;
-}
-
-/* Dark mode. The host usually wins before this matters — if it sends `--color-*`
- * they apply in both schemes — but a standalone page still needs it, and a host
- * that sends nothing is common. Keep the polarity rule above in mind: these
- * fallbacks must match what your components fall back to. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --app-bg: var(--color-background-primary, #0f1518);
-    --app-surface: var(--color-background-secondary, #182126);
-    --app-surface-2: var(--color-background-tertiary, #11191d);
-    --app-text: var(--color-text-primary, #edf5f7);
-    --app-muted: var(--color-text-secondary, #abc0c8);
-    --app-border: var(--color-border-primary, #344a54);
-    --app-ring: var(--color-border-info, #7fd0f3);
-    --app-accent: var(--color-text-info, #7fd0f3);
-    --app-danger: var(--color-text-danger, #f08a82);
-    --app-success: var(--color-text-success, #6fd3b1);
-    --app-warn: var(--color-text-warning, #e0a45a);
-  }
 }
 
 body {

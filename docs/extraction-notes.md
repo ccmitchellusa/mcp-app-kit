@@ -83,6 +83,15 @@ rendered in a style the product does not use. Another clone path in the same fil
 correctly. → when you clone a styled surface, copy its `className` and custom properties,
 and test the two paths render identically.
 
+**Partial host theming straddles the polarity line.** A host may send only *some* theme
+variables — 4 of 11 is realistic. If your unsupplied fallbacks live in a
+`@media (prefers-color-scheme)` block, they resolve against the **OS** while the supplied
+ones carry the **host's**. A light host on a dark OS then yields a light page with dark
+card surfaces under dark text: mixed polarity, unreadable, nothing errors.
+→ use `light-dark()` for every fallback and set `color-scheme` from `hostContext.theme`.
+Both polarities then live in the value and the host decides which applies. This is what
+the spec's own example values do (`light-dark(#ffffff, #171717)`), which is the tell.
+
 **Exit codes that mean nothing.** A CLI returning 0 for both success and an invented flag
 was used as a success check. Any "did it work" test must observe the *effect*, not the
 status. This one recurs endlessly; assume it applies to whatever you are checking.

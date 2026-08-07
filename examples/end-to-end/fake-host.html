@@ -71,7 +71,7 @@
       frame().postMessage({
         jsonrpc: '2.0', id: m.id,
         result: { protocolVersion: '2026-01-26', hostInfo: { name: 'fake-host', version: '0' },
-                  hostContext: { styles: { variables: THEMES.light } } },
+                  hostContext: { theme: 'light', styles: { variables: THEMES.light } } },
       }, '*');
       log('host -> app: initialize result (+ theme)');
     }
@@ -99,55 +99,57 @@
     log('host -> app: tool-result (0 items) - expect "Nothing to show", not a blank pane');
   }
   function setTheme(which) {
-    notify('ui/notifications/host-context-changed', { styles: { variables: THEMES[which] } });
+    notify('ui/notifications/host-context-changed', { theme: which, styles: { variables: THEMES[which] } });
     log('host -> app: host-context-changed -> ' + which);
   }
-  // A forgery test that PROVES ITSELF.
+  // A forgery test that PROVES ITSELF -- and that actually forges.
   //
-  // The first version opened a popup and logged "sent". If Chrome blocked the popup
-  // nothing was delivered, the app showed no change, and that read as a PASS -- a test
-  // that reports success when it never ran. That is the same absent-vs-broken confusion
-  // this kit exists to remove, so the test must distinguish "ignored it" from
-  // "never received it".
+  // Two earlier versions of this test were both wrong, in opposite directions, and the
+  // second was worse:
   //
-  // Uses a same-origin iframe (not blockable) as the hostile sender, then INSPECTS the
-  // app's DOM to decide. Same origin, so we can actually read it.
+  //   v1 opened a popup and logged "sent". A blocked popup meant nothing was delivered,
+  //      the panel was unchanged for the wrong reason, and that read as a PASS.
+  //   v2 called `attacker.contentWindow.postMessage.call(target, ...)`. That only borrows
+  //      the FUNCTION. `event.source` is set by whichever window EXECUTES the call, and
+  //      that code runs in the harness -- which IS window.parent to the app. So the
+  //      bridge correctly accepted a genuine parent message and the test reported FAIL.
+  //      A false FAIL is worse than a false pass: it sends someone hunting a security
+  //      bug that does not exist.
+  //
+  // To forge, the code must RUN in another window. srcdoc gives us that: the script
+  // executes in the attacker frame, so event.source is the attacker, not the parent.
   function forge() {
-    const target = document.getElementById('app').contentWindow;
     const attacker = document.createElement('iframe');
     attacker.style.display = 'none';
+    const payload = JSON.stringify({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { structuredContent: { items: [
+        { id: 'evil', name: 'FORGED', description: 'This must NOT appear.' } ] } } });
+    attacker.srcdoc =
+      '<script>parent.document.getElementById("app").contentWindow' +
+      '.postMessage(' + payload + ', "*");' +
+      'parent.postMessage({ __forgeSent: true }, "*");<\/script>';
+
+    let sent = false;
+    const ack = (e) => { if (e.data && e.data.__forgeSent) sent = true; };
+    addEventListener('message', ack);
     document.body.append(attacker);
 
-    const payload = { jsonrpc: '2.0', method: 'ui/notifications/tool-result',
-      params: { structuredContent: { items: [
-        { id: 'evil', name: 'FORGED', description: 'This must NOT appear.' } ] } } };
-
-    let delivered = false;
-    try {
-      // Posted from the ATTACKER frame, so event.source is the attacker, not parent.
-      attacker.contentWindow.postMessage.call(target, payload, '*');
-      delivered = true;
-    } catch (err) {
-      log('could not deliver forgery: ' + err.message);
-    }
-    attacker.remove();
-
-    if (!delivered) {
-      log('INCONCLUSIVE - forgery was never delivered, so nothing was tested.');
-      return;
-    }
-
-    // Give the app a tick, then look at what it actually rendered.
     setTimeout(() => {
+      removeEventListener('message', ack);
+      attacker.remove();
+      if (!sent) {
+        log('INCONCLUSIVE - the forgery never left the attacker frame; nothing was tested.');
+        return;
+      }
       const doc = document.getElementById('app').contentDocument;
       const panel = doc && doc.querySelector('thing-panel');
       const text = (panel && panel.shadowRoot && panel.shadowRoot.textContent) || '';
       if (text.includes('FORGED')) {
-        log('FAIL - the app accepted a forged tool-result. Any window that can reach');
-        log('       this frame can put fabricated data in your own chrome.');
+        log('FAIL - the app accepted a forged tool-result from a THIRD-PARTY frame.');
+        log('       Any window that can reach it can put fabricated data in your chrome.');
       } else {
-        log('PASS - forgery delivered and IGNORED (event.source validated).');
+        log('PASS - forgery delivered from a foreign frame and IGNORED.');
       }
-    }, 120);
+    }, 250);
   }
 </script>

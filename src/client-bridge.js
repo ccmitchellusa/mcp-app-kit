@@ -78,6 +78,19 @@ function createBridge(win = globalThis.window, options = {}) {
   let connected = false;
   let appliedStyleVars = new Set();
 
+  function applyHostTheme(theme) {
+    // The host's own light/dark declaration (`hostContext.theme`). Setting
+    // `color-scheme` from it is what makes PARTIAL theming safe: a host that sends
+    // only some variables leaves the rest to our light-dark() fallbacks, and this is
+    // what tells those fallbacks which side to resolve on. Without it they follow the
+    // OS instead, and a light host on a dark OS yields a mixed-polarity palette --
+    // light page, dark cards, dark text on both. Unreadable, and nothing errors.
+    if (!win || !win.document || !win.document.documentElement) return;
+    const value = String(theme || '').toLowerCase();
+    if (value !== 'light' && value !== 'dark') return; // unknown -> leave the OS in charge
+    win.document.documentElement.style.colorScheme = value;
+  }
+
   function applyHostStyles(variables) {
     // Security: host theme values are applied as CSS custom properties on :root,
     // never as markup. Non-browser / non-embedded contexts no-op safely.
@@ -142,6 +155,7 @@ function createBridge(win = globalThis.window, options = {}) {
       case 'ui/notifications/host-context-changed': {
         const ctx = msg.params || {};
         hostContext = mergeHostContext(hostContext, ctx);
+        applyHostTheme(hostContext?.theme);
         applyHostStyles(hostContext?.styles?.variables);
         handlers.hostContextChanged.forEach((h) => h(hostContext));
         break;
@@ -183,6 +197,7 @@ function createBridge(win = globalThis.window, options = {}) {
     });
     connected = true;
     hostContext = result.hostContext || null;
+    applyHostTheme(hostContext?.theme);
     applyHostStyles(hostContext?.styles?.variables);
     return hostContext;
   }
