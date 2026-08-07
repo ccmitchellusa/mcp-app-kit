@@ -29,6 +29,14 @@ bridge.onToolResult((r) => { el.data = r.structuredContent });
 The component never learns which surface it is on. If it needs to, something is in the
 wrong layer.
 
+**Building with an agent?** Read [`AGENTS.md`](AGENTS.md) — operating instructions,
+non-negotiable rules, and step-by-step recipes.
+
+```bash
+npm run verify     # 5 guards + 14 tests, both must exit 0
+npm run serve      # then LOOK at the gallery and the fake host
+```
+
 ## Start here
 
 1. **[docs/architecture.md](docs/architecture.md)** — the four layers, and why the bridge
@@ -36,8 +44,9 @@ wrong layer.
 2. **[docs/extraction-notes.md](docs/extraction-notes.md)** — what is proven in production,
    what is adapted, and the one piece that is **new and unproven**. Read before trusting
    anything here.
-3. **[docs/guards.md](docs/guards.md)** — five static checks. Every MCP App defect worth
-   catching is silent or visual; these catch the silent ones.
+3. **[docs/guards.md](docs/guards.md)** — five static checks, and why each exists.
+   They are **runnable**: `node scripts/check.mjs`. Prose was not enough — this kit
+   broke two of its own documented rules while being written.
 
 ## Two things that will bite you
 
