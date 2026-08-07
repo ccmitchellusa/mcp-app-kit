@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="mcp-app-media-type" content="text/html;profile=mcp-app">
+  <title>Things</title>
+  <link rel="stylesheet" href="../../src/theme.css">
+  <style>thing-panel { display: block; padding: 1rem; }</style>
+</head>
+<body>
+  <thing-panel role="region" aria-label="Things" tabindex="0"></thing-panel>
+  <script type="module">
+    import { bridge } from '../../src/client-bridge.js';
+    const el = document.querySelector('thing-panel');
+    bridge.onToolResult((r) => { el.data = r?.structuredContent ?? r; });
+    bridge.onHostContextChanged(() => {});   // theme is applied by the bridge itself
+    bridge.connect().catch(() => {});        // standalone: resolves null, never hangs
+  </script>
+  <script type="module" src="../thing-panel.js"></script>
+</body>
+</html>

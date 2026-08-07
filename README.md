@@ -52,6 +52,36 @@ look — [`mcp-app-viewer`](../mcp-app-viewer) is a sibling project for exactly 
 it surfaced four production defects in a mature app in a day, none of which any test could
 have caught, because none were about behaviour.
 
+## Try it in 30 seconds
+
+```bash
+python3 -m http.server 8799
+open http://127.0.0.1:8799/examples/end-to-end/fake-host.html
+```
+
+A fake host that drives a real app over `postMessage` exactly as a real one would — no MCP
+client needed. Four buttons, each exercising a failure this kit has actually seen:
+
+| button | what it proves |
+|---|---|
+| `tool-result` | the data channel works and the component renders it |
+| `…with zero items` | empty renders **"Nothing to show"**, not a blank pane |
+| `host-context-changed → dark` | the app adopts the *host's* theme, not its own |
+| **Forge a tool-result** | the bridge **ignores** it. If the app updates, any frame that can reach it can put fabricated data in your chrome. |
+
+That last one is the test worth running first.
+
+And the server side:
+
+```bash
+python3 examples/end-to-end/server_example.py
+```
+
+Prints the three artefacts a host consumes — tool descriptor (note
+`_meta.ui.resourceUri`), the `ui://` resource, and a tool result with both
+`structuredContent` and the text fallback — so you can diff them against what your
+server emits.
+
 ## Status
 
 Extracted from a production multi-surface system (~258 components, ~667 MCP tools). The
