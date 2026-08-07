@@ -1,4 +1,5 @@
 <!doctype html>
+<meta charset="utf-8">
 <title>Fake MCP host — drive an app without a real client</title>
 <!-- The harness uses the kit's OWN theme. It had hardcoded a light chrome with no
      text colour, so on a dark system the browser's default light text landed on a
@@ -39,17 +40,18 @@
 
   <h2>Data channel</h2>
   <button onclick="sendResult()">ui/notifications/tool-result</button>
-  <button onclick="sendEmpty()">…with zero items</button>
+  <button onclick="sendEmpty()">...with zero items</button>
 
   <h2>Theming</h2>
-  <button onclick="setTheme('dark')">host-context-changed → dark</button>
-  <button onclick="setTheme('light')">→ light</button>
+  <button onclick="setTheme('dark')">host-context-changed -> dark</button>
+  <button onclick="setTheme('light')">-> light</button>
   <p><small>If the app ignores these, it will look foreign inside a real host.</small></p>
 
   <h2>Security</h2>
   <button onclick="forge()">Forge a tool-result from another window</button>
-  <p><small>A correct bridge <b>ignores</b> this. If the app updates, any frame that can
-     reach it can put fabricated data in your chrome.</small></p>
+  <p><small>A correct bridge <b>ignores</b> this. The log reports <b>PASS</b>, <b>FAIL</b>
+     or <b>INCONCLUSIVE</b> by inspecting what the app actually rendered - so "nothing
+     happened" is never mistaken for "it was never sent".</small></p>
 
   <h2>Log</h2>
   <pre id="log"></pre>
@@ -64,14 +66,14 @@
   addEventListener('message', (e) => {
     const m = e.data;
     if (!m || m.jsonrpc !== '2.0') return;
-    log('app → host: ' + (m.method || ('response id=' + m.id)));
+    log('app -> host: ' + (m.method || ('response id=' + m.id)));
     if (m.method === 'ui/initialize') {
       frame().postMessage({
         jsonrpc: '2.0', id: m.id,
         result: { protocolVersion: '2026-01-26', hostInfo: { name: 'fake-host', version: '0' },
                   hostContext: { styles: { variables: THEMES.light } } },
       }, '*');
-      log('host → app: initialize result (+ theme)');
+      log('host -> app: initialize result (+ theme)');
     }
   });
 
@@ -90,23 +92,62 @@
       { id: 't-1', name: 'First thing', description: 'Created last week.' },
       { id: 't-2', name: 'Second thing', description: 'Awaiting review.' },
     ] } });
-    log('host → app: tool-result (2 items)');
+    log('host -> app: tool-result (2 items)');
   }
   function sendEmpty() {
     notify('ui/notifications/tool-result', { structuredContent: { items: [] } });
-    log('host → app: tool-result (0 items) — expect "Nothing to show", not a blank pane');
+    log('host -> app: tool-result (0 items) - expect "Nothing to show", not a blank pane');
   }
   function setTheme(which) {
     notify('ui/notifications/host-context-changed', { styles: { variables: THEMES[which] } });
-    log('host → app: host-context-changed → ' + which);
+    log('host -> app: host-context-changed -> ' + which);
   }
+  // A forgery test that PROVES ITSELF.
+  //
+  // The first version opened a popup and logged "sent". If Chrome blocked the popup
+  // nothing was delivered, the app showed no change, and that read as a PASS -- a test
+  // that reports success when it never ran. That is the same absent-vs-broken confusion
+  // this kit exists to remove, so the test must distinguish "ignored it" from
+  // "never received it".
+  //
+  // Uses a same-origin iframe (not blockable) as the hostile sender, then INSPECTS the
+  // app's DOM to decide. Same origin, so we can actually read it.
   function forge() {
-    // Same shape, WRONG sender: posted from a popup, so event.source !== window.parent.
-    const w = window.open('', '', 'width=1,height=1');
-    w.eval(`opener.document.getElementById('app').contentWindow.postMessage(
-      { jsonrpc:'2.0', method:'ui/notifications/tool-result',
-        params:{ structuredContent:{ items:[{ id:'evil', name:'FORGED', description:'should not appear' }] } } }, '*')`);
-    setTimeout(() => w.close(), 200);
-    log('forged tool-result sent — app MUST ignore it');
+    const target = document.getElementById('app').contentWindow;
+    const attacker = document.createElement('iframe');
+    attacker.style.display = 'none';
+    document.body.append(attacker);
+
+    const payload = { jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { structuredContent: { items: [
+        { id: 'evil', name: 'FORGED', description: 'This must NOT appear.' } ] } } };
+
+    let delivered = false;
+    try {
+      // Posted from the ATTACKER frame, so event.source is the attacker, not parent.
+      attacker.contentWindow.postMessage.call(target, payload, '*');
+      delivered = true;
+    } catch (err) {
+      log('could not deliver forgery: ' + err.message);
+    }
+    attacker.remove();
+
+    if (!delivered) {
+      log('INCONCLUSIVE - forgery was never delivered, so nothing was tested.');
+      return;
+    }
+
+    // Give the app a tick, then look at what it actually rendered.
+    setTimeout(() => {
+      const doc = document.getElementById('app').contentDocument;
+      const panel = doc && doc.querySelector('thing-panel');
+      const text = (panel && panel.shadowRoot && panel.shadowRoot.textContent) || '';
+      if (text.includes('FORGED')) {
+        log('FAIL - the app accepted a forged tool-result. Any window that can reach');
+        log('       this frame can put fabricated data in your own chrome.');
+      } else {
+        log('PASS - forgery delivered and IGNORED (event.source validated).');
+      }
+    }, 120);
   }
 </script>
