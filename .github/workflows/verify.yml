@@ -1,0 +1,59 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Guards and unit tests need no dependencies at all -- that is the point of the
+      # kit -- so they run before anything is installed. If these fail, nothing else
+      # is worth waiting for.
+      - name: Guards
+        run: node scripts/check.mjs
+
+      - name: Unit tests
+        run: node test/schema-form.test.mjs
+
+      # The browser half is where this project's real defects live: every one found on
+      # its first day was visual or silent, and none would have failed the two steps
+      # above. Playwright is a DEV dependency; nothing here ships into an app.
+      - name: Install browser deps
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: npx playwright test
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  demo-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+
+      # The demo server is a real MCP server, so prove it still speaks the protocol:
+      # a tool with _meta.ui.resourceUri on the WIRE, a ui:// resource that serves the
+      # app, and structuredContent that actually arrives. The first draft returned a
+      # plain dict and structuredContent came back None -- the tool "worked" while the
+      # view would have received nothing.
+      - name: Demo server answers over stdio
+        run: uv run --project examples/mcp-server python examples/mcp-server/verify_server.py

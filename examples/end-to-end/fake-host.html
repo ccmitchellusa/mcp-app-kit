@@ -45,10 +45,12 @@
   <h2>Theming</h2>
   <button onclick="setTheme('dark')">host-context-changed -> dark</button>
   <button onclick="setTheme('light')">-> light</button>
-  <button onclick="clearTheme()">-> system (host declares none)</button>
+  <button onclick="clearTheme()">-> system (reload, host declares none)</button>
   <p><small>If the app ignores these, it will look foreign inside a real host. The
-     <b>system</b> button sends no theme at all: control must return to the OS, not
-     stick on whatever the host last said.</small></p>
+     <b>system</b> button reloads the view with a host that declares no theme. It cannot
+     be done with a live update: theme is typed "light" | "dark" with no system value,
+     and host-context-changed is a PARTIAL update the view merges, so omitting a key
+     means unchanged.</small></p>
 
   <h2>Security</h2>
   <button onclick="forge()">Forge a tool-result from another window</button>
@@ -74,7 +76,9 @@
       frame().postMessage({
         jsonrpc: '2.0', id: m.id,
         result: { protocolVersion: '2026-01-26', hostInfo: { name: 'fake-host', version: '0' },
-                  hostContext: { theme: 'light', styles: { variables: THEMES.light } } },
+                  hostContext: declareNoTheme
+                    ? { styles: { variables: {} } }
+                    : { theme: 'light', styles: { variables: THEMES.light } } },
       }, '*');
       log('host -> app: initialize result (+ theme)');
     }
@@ -101,11 +105,20 @@
     notify('ui/notifications/tool-result', { structuredContent: { items: [] } });
     log('host -> app: tool-result (0 items) - expect "Nothing to show", not a blank pane');
   }
-  // A host that stops declaring a theme -- also the standalone case, and the one that
-  // proves control actually returns to the OS rather than the last host theme sticking.
+  // "System" = a host that NEVER declares a theme. It cannot be reached by a partial
+  // update: the spec types theme as "light" | "dark" (no system value), and
+  // host-context-changed carries PARTIAL updates that the view merges -- so omitting
+  // `theme` means "unchanged", not "cleared". An earlier version of this button sent an
+  // empty context and expected the app to revert; it did not, correctly, and the browser
+  // test caught it.
+  //
+  // The honest simulation is a FRESH view whose host declares nothing, so reload the
+  // iframe with the flag set.
+  let declareNoTheme = false;
   function clearTheme() {
-    notify('ui/notifications/host-context-changed', { styles: { variables: {} } });
-    log('host -> app: host-context-changed with NO theme; app should follow the OS');
+    declareNoTheme = true;
+    document.getElementById('app').contentWindow.location.reload();
+    log('reloading the view with a host that declares NO theme; app should follow the OS');
   }
 
   function setTheme(which) {

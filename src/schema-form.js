@@ -162,7 +162,15 @@ export function resolveSchema(schema, values) {
     for (const variant of schema.oneOf) {
       const rule = variant.properties && variant.properties[discriminator];
       const label = (rule && rule.const) ?? variant.title;
-      if (label !== undefined && label === chosen) out = mergeSchema(out, variant);
+      if (label === undefined || label !== chosen) continue;
+      // Merge the variant WITHOUT its copy of the discriminator property. In a variant
+      // the discriminator appears as `{ const: "s3" }` — a MARKER saying which branch
+      // this is, not a field definition. Merging it replaced the base's
+      // `{ enum: [...] }` with a bare const, so widgetFor() saw no enum, rendered a
+      // text input instead of a select, and the user could never switch branch again.
+      // The form was stuck on whatever was picked first.
+      const { [discriminator]: _marker, ...fields } = variant.properties || {};
+      out = mergeSchema(out, { ...variant, properties: fields });
     }
   }
   return out;

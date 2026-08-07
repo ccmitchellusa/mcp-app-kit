@@ -9,7 +9,11 @@
     "check": "node scripts/check.mjs",
     "test": "node test/schema-form.test.mjs",
     "verify": "npm run check && npm run test",
-    "serve": "python3 -m http.server 8799"
+    "serve": "python3 -m http.server 8799",
+    "test:browser": "playwright test"
   },
-  "comment": "No dependencies, deliberately. An MCP App is a page a third party renders; a dependency tree there is weight and attack surface. These scripts run on stock node + python3."
+  "comment": "No dependencies, deliberately. An MCP App is a page a third party renders; a dependency tree there is weight and attack surface. These scripts run on stock node + python3.",
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
 }

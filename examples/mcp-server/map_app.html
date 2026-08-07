@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="mcp-app-media-type" content="text/html;profile=mcp-app">
+<title>Location</title>
+<!-- Leaflet from a CDN. This ONLY loads because the tool declares
+     _meta.ui.csp.resourceDomains; with the spec's default CSP (default-src 'none')
+     both this and the tile images would be blocked and the map would be blank. -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    color-scheme: light dark;
+    --app-bg: var(--color-background-primary, light-dark(#f6f8f8, #0f1518));
+    --app-text: var(--color-text-primary, light-dark(#132024, #edf5f7));
+    --app-muted: var(--color-text-secondary, light-dark(#52676f, #abc0c8));
+    --app-border: var(--color-border-primary, light-dark(#c9d5d9, #344a54));
+    --app-radius: 12px;
+    --app-font: var(--font-sans, system-ui, -apple-system, sans-serif);
+  }
+  body { margin: 0; font-family: var(--app-font); background: var(--app-bg); color: var(--app-text); }
+  #map { height: 320px; border-radius: var(--app-radius); border: 1px solid var(--app-border); }
+  .meta { padding: .6rem .1rem 0; font-size: .8rem; color: var(--app-muted); }
+  .status { padding: 1rem .1rem; font-size: .85rem; color: var(--app-muted); font-style: italic; }
+  /* Leaflet tiles are photographic; in dark mode they glare against the chrome.
+     A light filter keeps the map legible without pretending to be a dark tile set. */
+  @media (prefers-color-scheme: dark) { .leaflet-tile { filter: brightness(.82) contrast(1.05); } }
+</style>
+</head>
+<body>
+  <div id="status" class="status">Waiting for a location…</div>
+  <div id="map" hidden></div>
+  <div id="meta" class="meta"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module">
+  import { bridge } from '../../src/client-bridge.js';
+
+  let map = null;
+  let marker = null;
+
+  function show({ latitude, longitude, label, zoom }) {
+    const status = document.getElementById('status');
+    const el = document.getElementById('map');
+    // Leaflet needs a VISIBLE container to size its tiles; initialising it while
+    // hidden yields a grey box that looks like a broken map.
+    el.hidden = false;
+    status.hidden = true;
+
+    if (!map) {
+      map = L.map(el).setView([latitude, longitude], zoom || 13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        // Attribution is a licence condition of OpenStreetMap data, not decoration.
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      }).addTo(map);
+    } else {
+      map.setView([latitude, longitude], zoom || map.getZoom());
+    }
+
+    if (marker) marker.remove();
+    marker = L.marker([latitude, longitude]).addTo(map);
+    if (label) marker.bindPopup(String(label)).openPopup();
+
+    document.getElementById('meta').textContent =
+      `${label ? label + ' — ' : ''}${Number(latitude).toFixed(5)}, ${Number(longitude).toFixed(5)}`;
+    map.invalidateSize();
+  }
+
+  bridge.onToolResult((result) => {
+    const d = result?.structuredContent;
+    if (d && Number.isFinite(d.latitude) && Number.isFinite(d.longitude)) show(d);
+  });
+
+  // No host (opened directly) resolves null rather than hanging, so this page is still
+  // useful in a browser during development.
+  bridge.connect().catch(() => {});
+</script>
+</body>
+</html>

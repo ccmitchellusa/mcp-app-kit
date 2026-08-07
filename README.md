@@ -33,9 +33,14 @@ wrong layer.
 non-negotiable rules, and step-by-step recipes.
 
 ```bash
-npm run verify     # 5 guards + 14 tests, both must exit 0
-npm run serve      # then LOOK at the gallery and the fake host
+npm run verify         # 5 guards + 14 unit tests, no dependencies needed
+npm run test:browser   # 12 Playwright tests — the half that catches VISUAL defects
+npm run serve          # then look at the gallery and the fake host yourself
 ```
+
+A **real MCP server** lives in [`examples/mcp-server/`](examples/mcp-server/) — stdio,
+one UI-enabled tool, a Leaflet map view, and the CSP declaration without which the map
+is a blank grey box.
 
 ## Start here
 
