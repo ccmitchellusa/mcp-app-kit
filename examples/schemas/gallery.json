@@ -1,0 +1,591 @@
+{
+  "$comment": "Exercise schemas for <schema-form>. Each is a plausible tool input, not a widget catalogue for its own sake \u2014 a schema you would actually meet coming out of an OpenAPI spec. Together they cover every branch of widgetFor(), including the ones that SHOULD degrade rather than guess.",
+  "schemas": [
+    {
+      "id": "search",
+      "label": "Search records",
+      "note": "The common case: a few strings, an enum, a bounded integer. If your generated form is wrong here, nothing else matters.",
+      "schema": {
+        "type": "object",
+        "title": "Search records",
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Search",
+            "description": "Matched against name and description."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived",
+              "all"
+            ],
+            "default": "active",
+            "description": "Which records to include."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 25,
+            "description": "Maximum rows to return."
+          },
+          "include_deleted": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include soft-deleted records."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "id": "formats",
+      "label": "String formats",
+      "note": "`format` is the richest and most under-used part of JSON Schema. Every entry here becomes a better native control for free, purely because someone described their data.",
+      "schema": {
+        "type": "object",
+        "title": "Contact and scheduling",
+        "properties": {
+          "contact_email": {
+            "type": "string",
+            "format": "email",
+            "description": "Where results are sent."
+          },
+          "webhook_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "POSTed on completion."
+          },
+          "run_after": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Earliest start time."
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "daily_at": {
+            "type": "string",
+            "format": "time"
+          },
+          "api_token": {
+            "type": "string",
+            "format": "password",
+            "description": "Never logged."
+          }
+        },
+        "required": [
+          "contact_email"
+        ]
+      }
+    },
+    {
+      "id": "long-text",
+      "label": "Long text and patterns",
+      "note": "maxLength is the honest signal for a textarea; contentMediaType catches the ones that forgot to say so. `pattern` becomes native validation.",
+      "schema": {
+        "type": "object",
+        "title": "Publish a note",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$",
+            "maxLength": 64,
+            "description": "Lowercase, digits and hyphens only."
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 180,
+            "description": "One line for the list view."
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 20000,
+            "description": "Markdown. Rendered on publish."
+          },
+          "release_notes": {
+            "type": "string",
+            "contentMediaType": "text/markdown",
+            "description": "No maxLength, but the media type says it is prose."
+          }
+        },
+        "required": [
+          "slug",
+          "body"
+        ]
+      }
+    },
+    {
+      "id": "numbers",
+      "label": "Numeric constraints",
+      "note": "minimum/maximum/multipleOf all become native input attributes, so the browser validates before you spend a round trip.",
+      "schema": {
+        "type": "object",
+        "title": "Render settings",
+        "properties": {
+          "quality": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 80,
+            "description": "JPEG quality."
+          },
+          "scale": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 4,
+            "multipleOf": 0.1,
+            "default": 1
+          },
+          "page_count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Unbounded above."
+          },
+          "budget_usd": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.01,
+            "description": "Hard spend cap."
+          }
+        }
+      }
+    },
+    {
+      "id": "nested",
+      "label": "Nested objects and arrays",
+      "note": "A nested object recurses into a fieldset rather than flattening \u2014 flattening loses the shape the server expects and there is no honest way to guess it back.",
+      "schema": {
+        "type": "object",
+        "title": "Create a deployment",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Deployment name."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "One per line."
+          },
+          "resources": {
+            "type": "object",
+            "title": "Resource limits",
+            "properties": {
+              "cpu": {
+                "type": "string",
+                "default": "500m",
+                "description": "Kubernetes CPU units."
+              },
+              "memory": {
+                "type": "string",
+                "default": "512Mi"
+              },
+              "replicas": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 2
+              }
+            },
+            "required": [
+              "cpu"
+            ]
+          },
+          "notify": {
+            "type": "object",
+            "title": "Notifications",
+            "properties": {
+              "email": {
+                "type": "string",
+                "format": "email"
+              },
+              "on_failure_only": {
+                "type": "boolean",
+                "default": true
+              }
+            }
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "id": "discriminated",
+      "label": "One field drives a subform (discriminator)",
+      "note": "Change 'Storage kind' and the fields below it change. This is oneOf + an OpenAPI discriminator: the schema DECLARES which property selects the variant, so nothing is being guessed. A bare oneOf still degrades - see 'Degrades honestly'.",
+      "schema": {
+        "type": "object",
+        "title": "Configure storage",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Storage kind",
+            "enum": [
+              "s3",
+              "gcs",
+              "local"
+            ],
+            "description": "Selects the variant below."
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "discriminator": {
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "const": "s3"
+              },
+              "bucket": {
+                "type": "string",
+                "description": "S3 bucket name."
+              },
+              "region": {
+                "type": "string",
+                "enum": [
+                  "us-east-1",
+                  "eu-west-1",
+                  "ap-south-1"
+                ]
+              },
+              "server_side_encryption": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "required": [
+              "bucket"
+            ]
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "gcs"
+              },
+              "project": {
+                "type": "string",
+                "description": "GCP project id."
+              },
+              "bucket": {
+                "type": "string"
+              },
+              "service_account_json": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "Paste the key file."
+              }
+            },
+            "required": [
+              "project",
+              "bucket"
+            ]
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "local"
+              },
+              "path": {
+                "type": "string",
+                "description": "Absolute directory path."
+              },
+              "max_size_gb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4096,
+                "default": 50
+              }
+            },
+            "required": [
+              "path"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "conditional",
+      "label": "if/then and dependentSchemas",
+      "note": "Tick 'Notify on completion' and an email field appears and becomes required (if/then). Enter a schedule and its timezone appears (dependentSchemas). Only fields that can change the form's SHAPE trigger a re-render, so typing never steals focus.",
+      "schema": {
+        "type": "object",
+        "title": "Schedule a job",
+        "properties": {
+          "job_name": {
+            "type": "string",
+            "description": "Shown in the run list."
+          },
+          "notify": {
+            "type": "boolean",
+            "title": "Notify on completion",
+            "default": false
+          },
+          "schedule": {
+            "type": "string",
+            "description": "Cron expression. Leave blank to run once."
+          }
+        },
+        "required": [
+          "job_name"
+        ],
+        "if": {
+          "properties": {
+            "notify": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "notify_email": {
+              "type": "string",
+              "format": "email",
+              "title": "Notify email"
+            },
+            "notify_on_failure_only": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "notify_email"
+          ]
+        },
+        "dependentSchemas": {
+          "schedule": {
+            "properties": {
+              "timezone": {
+                "type": "string",
+                "enum": [
+                  "UTC",
+                  "America/New_York",
+                  "Europe/London",
+                  "Asia/Tokyo"
+                ],
+                "default": "UTC",
+                "description": "Only meaningful with a schedule."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "prefilled",
+      "label": "Populated with initial data",
+      "note": "Rendered with a seeded value, including a NESTED object. Nested seeding was dropped in the first cut - the form looked right and quietly discarded half the data it was handed, which is why this entry exists.",
+      "schema": {
+        "type": "object",
+        "title": "Edit deployment",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "replicas": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "resources": {
+            "type": "object",
+            "title": "Resource limits",
+            "properties": {
+              "cpu": {
+                "type": "string"
+              },
+              "memory": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "value": {
+        "name": "api-gateway",
+        "replicas": 3,
+        "tags": [
+          "prod",
+          "edge"
+        ],
+        "enabled": true,
+        "resources": {
+          "cpu": "1000m",
+          "memory": "2Gi"
+        }
+      }
+    },
+    {
+      "id": "degrade",
+      "label": "Degrades honestly",
+      "note": "The important one. These constructs CANNOT be rendered faithfully without guessing, so the form degrades visibly instead of inventing a control. A generated form that quietly drops a field is worse than one that admits it.",
+      "schema": {
+        "type": "object",
+        "title": "Awkward shapes",
+        "properties": {
+          "plain": {
+            "type": "string",
+            "description": "Renders normally, for contrast."
+          },
+          "either": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "description": "oneOf with no discriminator: guessing a widget here would be wrong more often than right."
+          },
+          "nullable_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A nullable string still renders as a string \u2014 the null is a value, not a widget."
+          },
+          "untyped": {
+            "description": "No type at all. Falls back to a plain input."
+          },
+          "opaque": {
+            "type": "object",
+            "description": "An object with no properties: nothing to render, and pretending otherwise helps nobody.",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    {
+      "id": "empty",
+      "label": "No inputs",
+      "note": "A tool that takes nothing. The form must say so plainly rather than render an empty box that looks like it failed to load.",
+      "schema": {
+        "type": "object",
+        "title": "Health check",
+        "properties": {}
+      }
+    },
+    {
+      "id": "arrays",
+      "label": "Arrays with add / remove / reorder",
+      "note": "Repeatable rows, not a newline-delimited textarea. Scalars and OBJECTS both work. Reorder arrows appear only when order is meaningful - uniqueItems:true marks a set, where reordering would be a control that changes nothing. Icons are verbatim Bootstrap Icons paths, inline SVG, never emoji.",
+      "schema": {
+        "type": "object",
+        "title": "Notification rules",
+        "properties": {
+          "channels": {
+            "type": "array",
+            "title": "Channels",
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            },
+            "description": "A set - no reorder arrows, because order carries no meaning."
+          },
+          "escalation": {
+            "type": "array",
+            "title": "Escalation chain",
+            "items": {
+              "type": "string",
+              "format": "email"
+            },
+            "description": "ORDERED - who is paged first. Reorder arrows appear."
+          },
+          "recipients": {
+            "type": "array",
+            "title": "Recipients",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string",
+                  "format": "email"
+                },
+                "primary": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "required": [
+                "email"
+              ]
+            },
+            "description": "An array of OBJECTS - each row is a nested form."
+          }
+        }
+      },
+      "value": {
+        "channels": [
+          "email",
+          "slack"
+        ],
+        "escalation": [
+          "oncall@example.com",
+          "lead@example.com"
+        ],
+        "recipients": [
+          {
+            "name": "Ada",
+            "email": "ada@example.com",
+            "primary": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "color",
+      "label": "Colour picker",
+      "note": "format: 'color' is not a registered JSON Schema format, but it is a widely used convention and valid under OpenAPI, which allows arbitrary format strings. A native colour well beats a hex field nobody can picture.",
+      "schema": {
+        "type": "object",
+        "title": "Brand theme",
+        "properties": {
+          "primary": {
+            "type": "string",
+            "format": "color",
+            "default": "#2d83a8",
+            "description": "Buttons and links."
+          },
+          "accent": {
+            "type": "string",
+            "format": "color",
+            "default": "#c2611a"
+          },
+          "label": {
+            "type": "string",
+            "description": "A plain string, for contrast."
+          }
+        }
+      }
+    }
+  ]
+}

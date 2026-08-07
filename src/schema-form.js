@@ -34,6 +34,10 @@ const HTML_INPUT_BY_FORMAT = {
   date: 'date',
   time: 'time',
   password: 'password',
+  // Not a registered JSON Schema format, but a widely used convention and valid under
+  // OpenAPI, which allows arbitrary format strings. Cheap to honour, and a native
+  // colour well beats a hex field nobody can picture.
+  color: 'color',
   // `format` is the richest and most under-used part of JSON Schema. Every entry here
   // is a better control the user gets for free because someone described their data.
 };
@@ -69,10 +73,203 @@ export function labelFor(key, node) {
     .replace(/^./, (c) => c.toUpperCase());
 }
 
+
+// --------------------------------------------------------------------------- //
+// CONDITIONAL SCHEMAS — one field driving another.
+//
+// Three standard mechanisms, in the order you will actually meet them:
+//
+//   dependentSchemas   { "dependentSchemas": { "ship": { "properties": { "address": … } } } }
+//                      -> when `ship` has a value, its subschema applies.
+//
+//   if / then / else   { "if": { "properties": { "kind": { "const": "s3" } } },
+//                        "then": { "properties": { "bucket": … } } }
+//                      -> the general form. Chains via `else`.
+//
+//   oneOf + discriminator (OpenAPI 3)
+//                      { "oneOf": [ … ], "discriminator": { "propertyName": "kind" } }
+//                      -> the classic "a type field picks the variant".
+//
+// NOTE this is the one place a bare `oneOf` is honoured: with an explicit
+// `discriminator` we are not guessing which branch applies, the schema says so. Without
+// one, `oneOf` still degrades — see `degrade` in the gallery. Declared, not inferred, is
+// the whole difference.
+//
+// Deliberately shallow: conditions are matched on `const` and `enum` of a named property.
+// That covers the discriminator patterns real APIs use, and does not pretend to be a
+// full JSON Schema evaluator — which would be a validator, and validation belongs on the
+// server where it is enforceable.
+// --------------------------------------------------------------------------- //
+
+function conditionMatches(condition, values) {
+  const props = (condition && condition.properties) || {};
+  for (const [key, rule] of Object.entries(props)) {
+    const actual = values ? values[key] : undefined;
+    if (rule && rule.const !== undefined) {
+      if (actual !== rule.const) return false;
+    } else if (rule && Array.isArray(rule.enum)) {
+      if (!rule.enum.includes(actual)) return false;
+    } else if (actual === undefined || actual === '') {
+      // A named property with no const/enum means "must be present".
+      return false;
+    }
+  }
+  // `required` inside an `if` is the common way to say "when this is filled in".
+  for (const key of (condition && condition.required) || []) {
+    const v = values ? values[key] : undefined;
+    if (v === undefined || v === '') return false;
+  }
+  return true;
+}
+
+function mergeSchema(base, extra) {
+  if (!extra) return base;
+  return {
+    ...base,
+    properties: { ...(base.properties || {}), ...(extra.properties || {}) },
+    required: [...new Set([...(base.required || []), ...(extra.required || [])])],
+  };
+}
+
+/** The schema that applies GIVEN the current values. Pure — easy to test, easy to trust. */
+export function resolveSchema(schema, values) {
+  if (!schema || typeof schema !== 'object') return schema;
+  let out = { ...schema, properties: { ...(schema.properties || {}) }, required: [...(schema.required || [])] };
+
+  for (const [key, sub] of Object.entries(schema.dependentSchemas || {})) {
+    const v = values ? values[key] : undefined;
+    if (v !== undefined && v !== '' && v !== false) out = mergeSchema(out, sub);
+  }
+
+  for (const [key, req] of Object.entries(schema.dependentRequired || {})) {
+    const v = values ? values[key] : undefined;
+    if (v !== undefined && v !== '') out.required = [...new Set([...out.required, ...req])];
+  }
+
+  // if/then/else, following the else-chain so cascades work.
+  let node = schema;
+  let guard = 0;
+  while (node && node.if && guard++ < 20) {
+    const branch = conditionMatches(node.if, values) ? node.then : node.else;
+    if (!branch) break;
+    out = mergeSchema(out, branch);
+    node = branch;
+  }
+
+  const discriminator = schema.discriminator && schema.discriminator.propertyName;
+  if (discriminator && Array.isArray(schema.oneOf)) {
+    const chosen = values ? values[discriminator] : undefined;
+    for (const variant of schema.oneOf) {
+      const rule = variant.properties && variant.properties[discriminator];
+      const label = (rule && rule.const) ?? variant.title;
+      if (label !== undefined && label === chosen) out = mergeSchema(out, variant);
+    }
+  }
+  return out;
+}
+
+/** Property names whose value can change the FORM's shape — the ones worth re-rendering on. */
+export function driverKeys(schema) {
+  const keys = new Set();
+  if (!schema || typeof schema !== 'object') return keys;
+  Object.keys(schema.dependentSchemas || {}).forEach((k) => keys.add(k));
+  Object.keys(schema.dependentRequired || {}).forEach((k) => keys.add(k));
+  if (schema.discriminator && schema.discriminator.propertyName) {
+    keys.add(schema.discriminator.propertyName);
+  }
+  let node = schema;
+  let guard = 0;
+  while (node && node.if && guard++ < 20) {
+    Object.keys(node.if.properties || {}).forEach((k) => keys.add(k));
+    (node.if.required || []).forEach((k) => keys.add(k));
+    node = node.else;
+  }
+  return keys;
+}
+
+
+// --------------------------------------------------------------------------- //
+// ICONS — inline SVG, never emoji.
+//
+// Path data is VERBATIM from Bootstrap Icons (MIT), 16x16 viewBox. Copied from the
+// source files, not hand-transcribed: transcribing a path by eye is how you ship a
+// glyph that is subtly wrong and nobody notices for months.
+//
+// Inlined rather than imported so the kit stays dependency-free — an MCP App is a page
+// a third party renders, and a font or icon package there is weight and attack surface.
+// Swap in @carbon/icons (32x32) or the full Bootstrap set the same way: paste the path.
+//
+// Bootstrap Icons: https://icons.getbootstrap.com — MIT.
+// --------------------------------------------------------------------------- //
+const ICONS = {
+  add: '<path fill-rule="evenodd" d="M8 2a.5.5 0 0 1 .5.5v5h5a.5.5 0 0 1 0 1h-5v5a.5.5 0 0 1-1 0v-5h-5a.5.5 0 0 1 0-1h5v-5A.5.5 0 0 1 8 2"/>',
+  remove:
+    '<path d="M6.5 1h3a.5.5 0 0 1 .5.5v1H6v-1a.5.5 0 0 1 .5-.5M11 2.5v-1A1.5 1.5 0 0 0 9.5 0h-3A1.5 1.5 0 0 0 5 1.5v1H1.5a.5.5 0 0 0 0 1h.538l.853 10.66A2 2 0 0 0 4.885 16h6.23a2 2 0 0 0 1.994-1.84l.853-10.66h.538a.5.5 0 0 0 0-1zm1.958 1-.846 10.58a1 1 0 0 1-.997.92h-6.23a1 1 0 0 1-.997-.92L3.042 3.5zm-7.487 1a.5.5 0 0 1 .528.47l.5 8.5a.5.5 0 0 1-.998.06L5 5.03a.5.5 0 0 1 .47-.53Zm5.058 0a.5.5 0 0 1 .47.53l-.5 8.5a.5.5 0 1 1-.998-.06l.5-8.5a.5.5 0 0 1 .528-.47M8 4.5a.5.5 0 0 1 .5.5v8.5a.5.5 0 0 1-1 0V5a.5.5 0 0 1 .5-.5"/>',
+  up: '<path fill-rule="evenodd" d="M8 15a.5.5 0 0 0 .5-.5V2.707l3.146 3.147a.5.5 0 0 0 .708-.708l-4-4a.5.5 0 0 0-.708 0l-4 4a.5.5 0 1 0 .708.708L7.5 2.707V14.5a.5.5 0 0 0 .5.5"/>',
+  down: '<path fill-rule="evenodd" d="M8 1a.5.5 0 0 1 .5.5v11.793l3.146-3.147a.5.5 0 0 1 .708.708l-4 4a.5.5 0 0 1-.708 0l-4-4a.5.5 0 0 1 .708-.708L7.5 13.293V1.5A.5.5 0 0 1 8 1"/>',
+  date: "<path d=\"M11 6.5a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5z\"/><path d=\"M3.5 0a.5.5 0 0 1 .5.5V1h8V.5a.5.5 0 0 1 1 0V1h1a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2h1V.5a.5.5 0 0 1 .5-.5M1 4v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V4z\"/>",
+  time: "<path d=\"M8 3.5a.5.5 0 0 0-1 0V9a.5.5 0 0 0 .252.434l3.5 2a.5.5 0 0 0 .496-.868L8 8.71z\"/><path d=\"M8 16A8 8 0 1 0 8 0a8 8 0 0 0 0 16m7-8A7 7 0 1 1 1 8a7 7 0 0 1 14 0\"/>",
+  email: "<path d=\"M0 4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2zm2-1a1 1 0 0 0-1 1v.217l7 4.2 7-4.2V4a1 1 0 0 0-1-1zm13 2.383-4.708 2.825L15 11.105zm-.034 6.876-5.64-3.471L8 9.583l-1.326-.795-5.64 3.47A1 1 0 0 0 2 13h12a1 1 0 0 0 .966-.741M1 11.105l4.708-2.897L1 5.383z\"/>",
+  url: "<path d=\"M4.715 6.542 3.343 7.914a3 3 0 1 0 4.243 4.243l1.828-1.829A3 3 0 0 0 8.586 5.5L8 6.086a1 1 0 0 0-.154.199 2 2 0 0 1 .861 3.337L6.88 11.45a2 2 0 1 1-2.83-2.83l.793-.792a4 4 0 0 1-.128-1.287z\"/><path d=\"M6.586 4.672A3 3 0 0 0 7.414 9.5l.775-.776a2 2 0 0 1-.896-3.346L9.12 3.55a2 2 0 1 1 2.83 2.83l-.793.792c.112.42.155.855.128 1.287l1.372-1.372a3 3 0 1 0-4.243-4.243z\"/>",
+  password: "<path fill-rule=\"evenodd\" d=\"M8 0a4 4 0 0 1 4 4v2.05a2.5 2.5 0 0 1 2 2.45v5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 13.5v-5a2.5 2.5 0 0 1 2-2.45V4a4 4 0 0 1 4-4M4.5 7A1.5 1.5 0 0 0 3 8.5v5A1.5 1.5 0 0 0 4.5 15h7a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 11.5 7zM8 1a3 3 0 0 0-3 3v2h6V4a3 3 0 0 0-3-3\"/>",
+  number: "<path d=\"M8.39 12.648a1 1 0 0 0-.015.18c0 .305.21.508.5.508.266 0 .492-.172.555-.477l.554-2.703h1.204c.421 0 .617-.234.617-.547 0-.312-.188-.53-.617-.53h-.985l.516-2.524h1.265c.43 0 .618-.227.618-.547 0-.313-.188-.524-.618-.524h-1.046l.476-2.304a1 1 0 0 0 .016-.164.51.51 0 0 0-.516-.516.54.54 0 0 0-.539.43l-.523 2.554H7.617l.477-2.304c.008-.04.015-.118.015-.164a.51.51 0 0 0-.523-.516.54.54 0 0 0-.531.43L6.53 5.484H5.414c-.43 0-.617.22-.617.532s.187.539.617.539h.906l-.515 2.523H4.609c-.421 0-.609.219-.609.531s.188.547.61.547h.976l-.516 2.492c-.008.04-.015.125-.015.18 0 .305.21.508.5.508.265 0 .492-.172.554-.477l.555-2.703h2.242zm-1-6.109h2.266l-.515 2.563H6.859l.532-2.563z\"/>",
+  text: "<path d=\"M14.5 3a.5.5 0 0 1 .5.5v9a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5zm-13-1A1.5 1.5 0 0 0 0 3.5v9A1.5 1.5 0 0 0 1.5 14h13a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 14.5 2z\"/><path d=\"M3 5.5a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5M3 8a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9A.5.5 0 0 1 3 8m0 2.5a.5.5 0 0 1 .5-.5h6a.5.5 0 0 1 0 1h-6a.5.5 0 0 1-.5-.5\"/>",
+  list: "<path fill-rule=\"evenodd\" d=\"M5 11.5a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5m0-4a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5m0-4a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5m-3 1a1 1 0 1 0 0-2 1 1 0 0 0 0 2m0 4a1 1 0 1 0 0-2 1 1 0 0 0 0 2m0 4a1 1 0 1 0 0-2 1 1 0 0 0 0 2\"/>",
+};
+
+// Which affordance icon a widget earns. The point is recognition BEFORE reading: a
+// calendar beside a date says "pick a day" faster than the label does, and a generated
+// form needs that more than a hand-built one, because nobody wrote its microcopy.
+//
+// Only widgets with a genuinely distinctive shape get one. A plain string does not —
+// an icon on every field is noise, and noise costs the icons that matter their meaning.
+const AFFORDANCE_BY_WIDGET = {
+  // NO date/time entries: native <input type="date"|"time"> already render their own
+  // picker glyph, so an icon beside the label duplicates it. Duplicating a native
+  // affordance is the noise this map exists to avoid.
+  email: 'email',
+  uri: 'url',
+  url: 'url',
+  password: 'password',
+  number: 'number',
+  textarea: 'text',
+  list: 'list',
+};
+
+/** A decorative glyph for a label. aria-hidden: the label already names the field, so
+ *  announcing the icon too would just repeat it. */
+function affordanceIcon(widget) {
+  const name = AFFORDANCE_BY_WIDGET[widget];
+  if (!name || !ICONS[name]) return null;
+  const span = document.createElement('span');
+  span.className = 'affordance';
+  span.innerHTML = `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">${ICONS[name]}</svg>`;
+  return span;
+}
+
+/** An icon button. The label is REQUIRED: an icon-only control with no accessible name
+ *  is invisible to a screen reader, which is the most common accessibility defect in
+ *  exactly this kind of row editor. */
+function iconButton(name, label, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'icon-btn';
+  b.setAttribute('aria-label', label);
+  b.title = label;
+  b.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">${ICONS[name]}</svg>`;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
 const STYLE = `
   :host { display: block; font-family: var(--app-font, system-ui); color: var(--app-text, #132024); }
   .field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.9rem; }
-  label { font-size: 0.78rem; font-weight: 600; }
+  .checkrow { display: flex; align-items: center; gap: .45rem; }
+  .checkrow input[type="checkbox"] { flex: 0 0 auto; margin: 0; }
+  .checkrow label { font-weight: 500; cursor: pointer; }
+  .field-inline .desc { margin-left: 1.35rem; }
+  label { font-size: 0.78rem; font-weight: 600; display: inline-flex; align-items: center; gap: .3rem; }
+  .affordance { display: inline-flex; align-items: center; color: var(--app-muted, #52676f); line-height: 0; }
   .req { color: var(--app-danger, #c53030); margin-left: 0.15rem; }
   .desc { font-size: 0.74rem; color: var(--app-muted, #52676f); }
   input, select, textarea {
@@ -92,6 +289,15 @@ const STYLE = `
            border: 1px solid var(--app-border, #c9d5d9); background: var(--app-surface, #fff);
            color: inherit; cursor: pointer; }
   button.primary { background: var(--app-accent, #2d83a8); border-color: transparent; color: #fff; }
+  .icon-btn { display: inline-flex; align-items: center; justify-content: center;
+    padding: .25rem .35rem; line-height: 0; color: var(--app-muted, #52676f); }
+  .icon-btn:hover { color: var(--app-text, #132024); border-color: var(--app-accent, #2d83a8); }
+  .items { display: flex; flex-direction: column; gap: .4rem; }
+  .item { display: flex; gap: .35rem; align-items: flex-start; }
+  .item > :first-child { flex: 1 1 auto; min-width: 0; }
+  .item-actions { display: flex; gap: .15rem; flex: 0 0 auto; }
+  .add-row { margin-top: .35rem; display: inline-flex; align-items: center; gap: .35rem; }
+  .empty-list { font-size: .76rem; color: var(--app-muted, #52676f); font-style: italic; }
 `;
 
 export class SchemaForm extends HTMLElement {
@@ -119,23 +325,42 @@ export class SchemaForm extends HTMLElement {
   /** Current values, read from the live controls (never from a shadow copy). */
   get value() {
     const out = {};
-    const props = (this._schema && this._schema.properties) || {};
+    // The RESOLVED schema, not the raw one: fields added by if/then, dependentSchemas
+    // or a discriminator exist in the DOM but not in `this._schema.properties`, so
+    // reading the raw schema silently dropped exactly the values the user just filled
+    // in — the form looked right and submitted less than it showed.
+    const resolved = resolveSchema(this._schema, this._value) || {};
+    const props = resolved.properties || {};
     for (const key of Object.keys(props)) {
       const el = this.shadowRoot.querySelector(`[data-key="${CSS.escape(key)}"]`);
       if (!el) continue;
       const node = props[key];
       const widget = widgetFor(node);
-      if (widget === 'checkbox') out[key] = !!el.checked;
+      if (widget === 'fieldset') {
+        // A nested <schema-form>; its own getter returns the sub-object. Handled
+        // explicitly rather than falling through to the string branch, which happened
+        // to work and would have broken the moment the branch order changed.
+        const nested = el.value;
+        if (nested && Object.keys(nested).length) out[key] = nested;
+      } else if (widget === 'checkbox') out[key] = !!el.checked;
       else if (widget === 'number') out[key] = el.value === '' ? undefined : Number(el.value);
       else if (widget === 'list') {
-        out[key] = el.value
-          .split('\n')
-          .map((s) => s.trim())
-          .filter(Boolean);
+        const rows = Array.from(el.querySelectorAll('.item > .item-input'));
+        const vals = rows
+          .map((r) => (r.tagName === 'SCHEMA-FORM' ? r.value : r.value))
+          .filter((v) => (typeof v === 'object' ? v && Object.keys(v).length : String(v).trim() !== ''));
+        out[key] = vals;
       } else out[key] = el.value === '' ? undefined : el.value;
       if (out[key] === undefined) delete out[key];
     }
     return out;
+  }
+
+  /** Values as they stand right now, used to resolve conditionals BEFORE re-rendering.
+   *  Falls back to the seeded `value` on first paint, when no controls exist yet. */
+  _liveValues() {
+    if (!this.shadowRoot || !this.shadowRoot.querySelector('[data-key]')) return this._value;
+    return { ...this._value, ...this.value };
   }
 
   connectedCallback() {
@@ -148,8 +373,13 @@ export class SchemaForm extends HTMLElement {
     wrap.className = 'field';
 
     const label = document.createElement('label');
-    label.textContent = labelFor(key, node);
     label.setAttribute('for', `f-${key}`);
+    const glyph = affordanceIcon(widget);
+    if (glyph) label.append(glyph);
+    label.append(document.createTextNode(labelFor(key, node)));
+    // A boolean reads as "[x] Thing", not as a caption above a lone tick-box. Flip the
+    // field to a row and put the control first.
+    if (widget === 'checkbox') wrap.classList.add('field-inline');
     if (required) {
       const star = document.createElement('span');
       star.className = 'req';
@@ -157,7 +387,7 @@ export class SchemaForm extends HTMLElement {
       star.setAttribute('aria-label', 'required');
       label.append(star);
     }
-    wrap.append(label);
+    if (widget !== 'checkbox') wrap.append(label);
 
     let el;
     if (widget === 'select') {
@@ -169,8 +399,11 @@ export class SchemaForm extends HTMLElement {
     } else if (widget === 'textarea') {
       el = document.createElement('textarea');
     } else if (widget === 'list') {
-      el = document.createElement('textarea');
-      el.placeholder = 'One per line';
+      // A repeatable row editor, not a newline-delimited textarea. The textarea was
+      // quicker to build and wrong in three ways: it cannot hold anything but strings,
+      // it silently mangles a value that contains a newline, and it gives no way to
+      // reorder — which for an ordered array is data, not decoration.
+      return this._listControl(key, node, required, label);
     } else if (widget === 'fieldset') {
       // Nested object: recurse rather than flattening. Flattening loses the shape the
       // server expects and there is no honest way to guess it back.
@@ -178,9 +411,14 @@ export class SchemaForm extends HTMLElement {
       const lg = document.createElement('legend');
       lg.textContent = labelFor(key, node);
       const inner = document.createElement('schema-form');
-      inner.schema = node;
       inner.dataset.key = key;
       inner.dataset.nested = '1';
+      // Seed the nested form BEFORE its schema, so its first paint already has the
+      // values. Passing only the schema silently dropped every nested initial value —
+      // the form looked correct and quietly discarded half the data it was given.
+      const seeded = this._value[key];
+      if (seeded && typeof seeded === 'object') inner.value = seeded;
+      inner.schema = node;
       fs.append(lg, inner);
       return fs;
     } else if (widget === 'checkbox') {
@@ -196,8 +434,15 @@ export class SchemaForm extends HTMLElement {
     } else {
       el = document.createElement('input');
       el.type = HTML_INPUT_BY_FORMAT[widget] || 'text';
-      if (node.pattern) el.pattern = node.pattern;
-      if (node.maxLength != null) el.maxLength = Number(node.maxLength);
+      // <input type="color"> ignores pattern/maxLength and REQUIRES a valid #rrggbb
+      // value; an empty string silently becomes #000000, which would submit black for
+      // a field the user never touched.
+      if (el.type === 'color') {
+        if (!el.value) el.value = typeof node.default === 'string' ? node.default : '#000000';
+      } else {
+        if (node.pattern) el.pattern = node.pattern;
+        if (node.maxLength != null) el.maxLength = Number(node.maxLength);
+      }
     }
 
     el.id = `f-${key}`;
@@ -213,7 +458,14 @@ export class SchemaForm extends HTMLElement {
     } else if (node.default !== undefined) {
       el.checked = !!node.default;
     }
-    wrap.append(el);
+    if (widget === 'checkbox') {
+      const row = document.createElement('div');
+      row.className = 'checkrow';
+      row.append(el, label);
+      wrap.append(row);
+    } else {
+      wrap.append(el);
+    }
 
     // `description` is the single best thing a schema author gives a UI. Surfacing it
     // is why a generated form can beat a hand-written one that nobody updated.
@@ -228,6 +480,104 @@ export class SchemaForm extends HTMLElement {
     return wrap;
   }
 
+  /** Repeatable rows for an array. Handles arrays of scalars AND of objects: an object
+   *  item recurses into a nested <schema-form>, so a list of addresses works the same
+   *  way a list of tags does. */
+  _listControl(key, node, required, label) {
+    const wrap = document.createElement('div');
+    wrap.className = 'field';
+    wrap.append(label);
+
+    const items = document.createElement('div');
+    items.className = 'items';
+    items.dataset.key = key;
+    items.dataset.list = '1';
+    wrap.append(items);
+
+    const itemSchema = (node && node.items) || { type: 'string' };
+    const isObjectItem = widgetFor(itemSchema) === 'fieldset';
+
+    const empty = document.createElement('p');
+    empty.className = 'empty-list';
+    empty.textContent = 'None yet.';
+
+    const syncEmpty = () => {
+      const has = items.querySelector('.item');
+      if (has && empty.parentNode) empty.remove();
+      if (!has && !empty.parentNode) items.append(empty);
+    };
+
+    const addRow = (value) => {
+      const row = document.createElement('div');
+      row.className = 'item';
+
+      let control;
+      if (isObjectItem) {
+        control = document.createElement('schema-form');
+        control.dataset.nested = '1';
+        if (value && typeof value === 'object') control.value = value;
+        control.schema = itemSchema;
+      } else {
+        control = document.createElement('input');
+        control.type = HTML_INPUT_BY_FORMAT[widgetFor(itemSchema)] || 'text';
+        if (value !== undefined && value !== null) control.value = String(value);
+      }
+      control.classList.add('item-input');
+      row.append(control);
+
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      // Reordering is only offered when order is meaningful. For a set-like array it
+      // would be a control that changes nothing the server reads.
+      if (node.uniqueItems !== true) {
+        actions.append(
+          iconButton('up', `Move ${labelFor(key, node)} item up`, () => {
+            const prev = row.previousElementSibling;
+            if (prev && prev.classList.contains('item')) items.insertBefore(row, prev);
+          }),
+          iconButton('down', `Move ${labelFor(key, node)} item down`, () => {
+            const next = row.nextElementSibling;
+            if (next && next.classList.contains('item')) items.insertBefore(next, row);
+          }),
+        );
+      }
+      actions.append(
+        iconButton('remove', `Remove ${labelFor(key, node)} item`, () => {
+          row.remove();
+          syncEmpty();
+        }),
+      );
+      row.append(actions);
+      items.append(row);
+      syncEmpty();
+      return control;
+    };
+
+    const seeded = this._value[key];
+    if (Array.isArray(seeded) && seeded.length) seeded.forEach(addRow);
+    syncEmpty();
+
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'add-row';
+    add.innerHTML =
+      `<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true">${ICONS.add}</svg>`;
+    add.append(document.createTextNode(` Add ${labelFor(key, node).toLowerCase()}`));
+    add.addEventListener('click', () => {
+      const c = addRow(isObjectItem ? {} : '');
+      if (c && c.focus) c.focus();
+    });
+    wrap.append(add);
+
+    if (node.description) {
+      const d = document.createElement('div');
+      d.className = 'desc';
+      d.textContent = node.description;
+      wrap.append(d);
+    }
+    return wrap;
+  }
+
   render() {
     const root = this.shadowRoot;
     root.replaceChildren();
@@ -235,7 +585,9 @@ export class SchemaForm extends HTMLElement {
     style.textContent = STYLE;
     root.append(style);
 
-    const schema = this._schema;
+    // Resolve conditionals against what is currently entered, so a driver field can
+    // reveal, hide, or require other fields.
+    const schema = resolveSchema(this._schema, this._liveValues());
     if (!schema || !schema.properties) {
       const p = document.createElement('p');
       p.className = 'desc';
@@ -244,6 +596,7 @@ export class SchemaForm extends HTMLElement {
       return;
     }
 
+    this._drivers = driverKeys(this._schema);
     const required = new Set(Array.isArray(schema.required) ? schema.required : []);
     for (const [key, node] of Object.entries(schema.properties)) {
       root.append(this._control(key, node, required.has(key)));

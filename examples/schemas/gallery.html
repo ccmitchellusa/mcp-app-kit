@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>schema-form gallery</title>
+<link rel="stylesheet" href="../../src/theme.css">
+<style>
+  body { font-family: var(--app-font); background: var(--app-bg); color: var(--app-text);
+         margin: 0; padding: 1.5rem; max-width: 60rem; }
+  h1 { font-size: 1.2rem; }
+  .intro { color: var(--app-muted); font-size: .85rem; max-width: 46rem; }
+  section { border: 1px solid var(--app-border); border-radius: var(--app-radius);
+            padding: 1rem 1.1rem; margin: 1.2rem 0; background: var(--app-surface); }
+  h2 { font-size: .95rem; margin: 0 0 .25rem; }
+  .note { color: var(--app-muted); font-size: .78rem; margin: 0 0 .9rem; }
+  pre.out { background: var(--app-surface-2); border: 1px solid var(--app-border);
+            border-radius: var(--app-radius); padding: .5rem .6rem; font-family: var(--app-mono);
+            font-size: 11px; white-space: pre-wrap; margin-top: .7rem; }
+  .scheme { margin-bottom: 1rem; }
+  button.scheme-btn { font: inherit; padding: .3rem .6rem; margin-right: .3rem;
+    background: var(--app-surface); color: var(--app-text);
+    border: 1px solid var(--app-border); border-radius: var(--app-radius); cursor: pointer; }
+</style>
+</head>
+<body>
+  <h1>schema-form gallery</h1>
+  <p class="intro">Every branch of <code>widgetFor()</code>, driven by schemas you would
+  plausibly meet coming out of an OpenAPI spec. Submit any form to see the values it
+  produces &mdash; that payload is what you would hand to <code>bridge.callTool()</code>.</p>
+
+  <div class="scheme">
+    <button class="scheme-btn" onclick="setScheme('light')">light</button>
+    <button class="scheme-btn" onclick="setScheme('dark')">dark</button>
+    <button class="scheme-btn" onclick="setScheme('')">system</button>
+  </div>
+
+  <div id="gallery"></div>
+
+<script type="module">
+  import '../../src/schema-form.js';
+
+  function setScheme(v) {
+    if (v) document.documentElement.style.colorScheme = v;
+    else document.documentElement.style.removeProperty('color-scheme');
+  }
+  window.setScheme = setScheme;
+
+  const { schemas } = await (await fetch('./gallery.json')).json();
+  const root = document.getElementById('gallery');
+
+  for (const entry of schemas) {
+    const section = document.createElement('section');
+    const h = document.createElement('h2');
+    h.textContent = entry.label;
+    const note = document.createElement('p');
+    note.className = 'note';
+    note.textContent = entry.note;
+    section.append(h, note);
+
+    const form = document.createElement('schema-form');
+    // Seed BEFORE the schema so the first paint already has the values, and so any
+    // conditionals resolve from them rather than from an empty object.
+    if (entry.value) form.value = entry.value;
+    form.schema = entry.schema;
+    form.setAttribute('submit-label', 'Collect values');
+    section.append(form);
+
+    const out = document.createElement('pre');
+    out.className = 'out';
+    out.textContent = '(submit to see the values this form produces)';
+    form.addEventListener('submit-values', (e) => {
+      out.textContent = JSON.stringify(e.detail, null, 2);
+    });
+    section.append(out);
+    root.append(section);
+  }
+</script>
+</body>
+</html>
