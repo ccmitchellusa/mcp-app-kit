@@ -458,6 +458,24 @@ export class SchemaForm extends HTMLElement {
     } else if (node.default !== undefined) {
       el.checked = !!node.default;
     }
+    // Re-render only when a field that can change the form's SHAPE changes. Doing it on
+    // every input would rebuild the DOM mid-typing and steal focus, which is worse than
+    // not supporting conditionals at all.
+    //
+    // This block went MISSING once: an edit targeted the wrong indentation, matched
+    // nothing, and reported success. `_drivers` was computed and never read, so the
+    // conditional gallery entries rendered a static first branch and nothing moved.
+    if (this._drivers && this._drivers.has(key)) {
+      const onDriverChange = () => {
+        this._value = { ...this._value, ...this.value };
+        this.render();
+      };
+      el.addEventListener('change', onDriverChange);
+      // A checkbox fires `change` reliably; a <select> does too. `input` is added for
+      // engines that report a select change only via input.
+      if (el.tagName === 'SELECT') el.addEventListener('input', onDriverChange);
+    }
+
     if (widget === 'checkbox') {
       const row = document.createElement('div');
       row.className = 'checkrow';
