@@ -1,0 +1,94 @@
+/* MCP App Kit — theme.
+ *
+ * ONE definition, shared by your MCP App shells and your traditional web UI. That
+ * sharing is the point: the moment they are two files they drift, and drift here is
+ * invisible — the fallback applies and nothing errors.
+ *
+ * Two layers, host first:
+ *
+ *   --app-bg: var(--color-background-primary, <ours>);
+ *             ^ the host's, when it sends one    ^ ours, when it does not
+ *
+ * `--color-*` are the MCP Apps extension's own standardised keys
+ * (`McpUiStyleVariableKey`), delivered via `HostContext.styles.variables`. Using them
+ * is what makes your app look native inside someone else's chrome instead of like an
+ * embedded advert. Standalone — your web UI, a preview — nothing supplies them and
+ * your palette applies unchanged.
+ *
+ * TWO RULES, both learned from a production incident:
+ *
+ * 1. KEEP POLARITY CONSISTENT. If your components' own fallbacks are dark, your shell
+ *    fallback must be dark too. A light shell around dark-fallback components produced
+ *    cream on near-white at 1.19:1 contrast — rendered, and unreadable. WCAG AA wants
+ *    4.5:1; 1.0 is invisible.
+ *
+ * 2. EVERY VARIABLE A COMPONENT READS MUST BE DEFINED HERE. A component reading
+ *    `--app-fg` when you defined `--app-text` silently takes its hardcoded fallback.
+ *    Nothing throws. Guard it statically — see docs/guards.md.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* --- surfaces ------------------------------------------------------------ */
+  --app-bg: var(--color-background-primary, #f6f8f8);
+  --app-surface: var(--color-background-secondary, #ffffff);
+  --app-surface-2: var(--color-background-tertiary, #eef3f4);
+
+  /* --- text ---------------------------------------------------------------- */
+  --app-text: var(--color-text-primary, #132024);
+  --app-muted: var(--color-text-secondary, #52676f);
+
+  /* Aliases. Components in the wild read several names for "the text colour";
+     define them all rather than discovering at render time which one a component
+     chose. Cheap here, invisible when missing. */
+  --app-fg: var(--app-text);
+  --app-ink: var(--app-text);
+
+  /* --- lines + focus ------------------------------------------------------- */
+  --app-border: var(--color-border-primary, #c9d5d9);
+  --app-ring: var(--color-border-info, #2d83a8);
+
+  /* --- semantic ------------------------------------------------------------ */
+  --app-accent: var(--color-text-info, #2d83a8);
+  --app-danger: var(--color-text-danger, #c53030);
+  --app-success: var(--color-text-success, #2e8b6f);
+  --app-warn: var(--color-text-warning, #b56700);
+
+  /* --- shape + type -------------------------------------------------------- */
+  --app-radius: 12px;
+  --app-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --app-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  background: var(--app-bg);
+  color: var(--app-text);
+  font-family: var(--app-font);
+  line-height: 1.45;
+}
+
+/* Dark mode. The host usually wins before this matters — if it sends `--color-*`
+ * they apply in both schemes — but a standalone page still needs it, and a host
+ * that sends nothing is common. Keep the polarity rule above in mind: these
+ * fallbacks must match what your components fall back to. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --app-bg: var(--color-background-primary, #0f1518);
+    --app-surface: var(--color-background-secondary, #182126);
+    --app-surface-2: var(--color-background-tertiary, #11191d);
+    --app-text: var(--color-text-primary, #edf5f7);
+    --app-muted: var(--color-text-secondary, #abc0c8);
+    --app-border: var(--color-border-primary, #344a54);
+    --app-ring: var(--color-border-info, #7fd0f3);
+    --app-accent: var(--color-text-info, #7fd0f3);
+    --app-danger: var(--color-text-danger, #f08a82);
+    --app-success: var(--color-text-success, #6fd3b1);
+    --app-warn: var(--color-text-warning, #e0a45a);
+  }
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 320px;
+  background: var(--app-bg);
+}

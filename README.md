@@ -1,0 +1,68 @@
+# MCP App Kit
+
+Build **MCP Apps** (SEP-1865 / `ext-apps`) from web components you already share with your
+web UI. One component, two surfaces, no adapter layer.
+
+Aimed at a system whose **MCP tools front OpenAPI endpoints** — where every input already
+has a published JSON Schema, and a form can therefore be generated rather than written.
+
+```
+src/client-bridge.js   the app is an MCP client: handshake, tool-result, tool call-back, theme
+src/theme.css          host --color-* first, your palette as fallback — one definition
+src/schema-form.js     <schema-form> renders a form from any JSON Schema
+server/shell.py        the ui:// HTML wrapper, theme injected, component mounted
+examples/thing-panel.js  a component that knows nothing about MCP (the point)
+```
+
+Four files you own. Not a framework, not a component library.
+
+## The idea in one screen
+
+```js
+// your web UI
+el.data = await (await fetch('/api/things')).json();
+
+// an MCP App — same element, same property
+bridge.onToolResult((r) => { el.data = r.structuredContent });
+```
+
+The component never learns which surface it is on. If it needs to, something is in the
+wrong layer.
+
+## Start here
+
+1. **[docs/architecture.md](docs/architecture.md)** — the four layers, and why the bridge
+   is not "the host injects your data" (the app runs an MCP *client*, bidirectionally).
+2. **[docs/extraction-notes.md](docs/extraction-notes.md)** — what is proven in production,
+   what is adapted, and the one piece that is **new and unproven**. Read before trusting
+   anything here.
+3. **[docs/guards.md](docs/guards.md)** — five static checks. Every MCP App defect worth
+   catching is silent or visual; these catch the silent ones.
+
+## Two things that will bite you
+
+**The bridge must validate its sender.** `window.addEventListener('message')` fires for
+*any* window that can reach yours. Without `event.source !== window.parent`, a hostile
+frame can forge a `tool-result` and your app will present fabricated data inside your own
+chrome. One line, highest severity in the kit.
+
+**You cannot see an MCP App from a terminal.** A blank, unstyled, or broken app is
+indistinguishable from a working one, and no test tells you which you have. Render it and
+look — [`mcp-app-viewer`](../mcp-app-viewer) is a sibling project for exactly this. Building
+it surfaced four production defects in a mature app in a day, none of which any test could
+have caught, because none were about behaviour.
+
+## Status
+
+Extracted from a production multi-surface system (~258 components, ~667 MCP tools). The
+bridge, theme scheme, shell, and guards are adapted from code that runs. **`schema-form.js`
+is new** — its widget vocabulary comes from a proven server-driven form engine, but
+schema-first is an inversion of that design and has no prior art behind it. Prototype it
+against your real schemas before committing to it.
+
+Licensed MIT. No third-party code is carried in.
+[Web Awesome](https://webawesome.com/) (MIT, verified) is a reasonable component base but
+nothing here requires it.
+
+Patterns cited from *Patterns for Agentic Workflow Systems* by Chris Mitchell, used with
+permission — see [docs/architecture.md](docs/architecture.md#attribution).
