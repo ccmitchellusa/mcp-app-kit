@@ -45,7 +45,10 @@
   <h2>Theming</h2>
   <button onclick="setTheme('dark')">host-context-changed -> dark</button>
   <button onclick="setTheme('light')">-> light</button>
-  <p><small>If the app ignores these, it will look foreign inside a real host.</small></p>
+  <button onclick="clearTheme()">-> system (host declares none)</button>
+  <p><small>If the app ignores these, it will look foreign inside a real host. The
+     <b>system</b> button sends no theme at all: control must return to the OS, not
+     stick on whatever the host last said.</small></p>
 
   <h2>Security</h2>
   <button onclick="forge()">Forge a tool-result from another window</button>
@@ -98,6 +101,13 @@
     notify('ui/notifications/tool-result', { structuredContent: { items: [] } });
     log('host -> app: tool-result (0 items) - expect "Nothing to show", not a blank pane');
   }
+  // A host that stops declaring a theme -- also the standalone case, and the one that
+  // proves control actually returns to the OS rather than the last host theme sticking.
+  function clearTheme() {
+    notify('ui/notifications/host-context-changed', { styles: { variables: {} } });
+    log('host -> app: host-context-changed with NO theme; app should follow the OS');
+  }
+
   function setTheme(which) {
     notify('ui/notifications/host-context-changed', { theme: which, styles: { variables: THEMES[which] } });
     log('host -> app: host-context-changed -> ' + which);

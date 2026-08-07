@@ -66,7 +66,8 @@ client needed. Four buttons, each exercising a failure this kit has actually see
 |---|---|
 | `tool-result` | the data channel works and the component renders it |
 | `…with zero items` | empty renders **"Nothing to show"**, not a blank pane |
-| `host-context-changed → dark` | the app adopts the *host's* theme, not its own |
+| `host-context-changed -> dark` | the app adopts the *host's* theme, not its own |
+| `-> system (host declares none)` | control returns to the **OS**, rather than sticking on whatever the host last said |
 | **Forge a tool-result** | the bridge **ignores** it. If the app updates, any frame that can reach it can put fabricated data in your chrome. |
 
 That last one is the test worth running first.

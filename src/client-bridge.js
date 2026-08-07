@@ -85,10 +85,19 @@ function createBridge(win = globalThis.window, options = {}) {
     // what tells those fallbacks which side to resolve on. Without it they follow the
     // OS instead, and a light host on a dark OS yields a mixed-polarity palette --
     // light page, dark cards, dark text on both. Unreadable, and nothing errors.
+    // A host that STOPS declaring a theme must hand control back to the OS. An earlier
+    // version returned early on an absent value, which left the last host theme stuck
+    // inline forever -- there was no way back to system, and nothing said so. Clearing
+    // the inline property lets the stylesheet's `color-scheme: light dark` resolve
+    // against the OS again, which is the correct standalone behaviour.
     if (!win || !win.document || !win.document.documentElement) return;
+    const root = win.document.documentElement;
     const value = String(theme || '').toLowerCase();
-    if (value !== 'light' && value !== 'dark') return; // unknown -> leave the OS in charge
-    win.document.documentElement.style.colorScheme = value;
+    if (value !== 'light' && value !== 'dark') {
+      root.style.removeProperty('color-scheme');
+      return;
+    }
+    root.style.colorScheme = value;
   }
 
   function applyHostStyles(variables) {
