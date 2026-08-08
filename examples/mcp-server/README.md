@@ -15,13 +15,28 @@ what CI runs.
 
 ## Register it with a host
 
+Paths must be ABSOLUTE — the host launches the server from its own working directory,
+not yours. Generate the exact line rather than editing a placeholder by hand:
+
 ```bash
-claude mcp add map-demo -- \
-  uv run --project /ABS/PATH/mcp-app-kit/examples/mcp-server \
-  python /ABS/PATH/mcp-app-kit/examples/mcp-server/server.py
+K="$(cd "$(dirname "$0")/../.." && pwd)"   # or just: K=/path/to/mcp-app-kit
+echo "claude mcp add map-demo -- uv run --project $K/examples/mcp-server python $K/examples/mcp-server/server.py"
 ```
 
+Or from the repo root:
+
+```bash
+K=$PWD
+claude mcp add map-demo -- uv run --project "$K/examples/mcp-server" python "$K/examples/mcp-server/server.py"
+```
+
+**No trailing comma or full stop.** Everything after `--` is the command and its
+arguments verbatim, so a stray character becomes part of the file path and the server
+fails to start with an error that points at Python rather than at the typo.
+
 Then ask for a location: *"show me Reykjavik on a map"*.
+
+Remove it with `claude mcp remove map-demo`.
 
 ## The three things people miss
 
