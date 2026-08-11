@@ -62,7 +62,7 @@ chrome. One line, highest severity in the kit.
 
 **You cannot see an MCP App from a terminal.** A blank, unstyled, or broken app is
 indistinguishable from a working one, and no test tells you which you have. Render it and
-look — [`mcp-app-viewer`]([https://github.com/ccmitchellusa/mcp-app-viewer) is a sibling project for exactly this. Building
+look — [mcp-app-viewer]([https://github.com/ccmitchellusa/mcp-app-viewer) is a sibling project for exactly this. Building
 it surfaced four production defects in a mature app in a day, none of which any test could
 have caught, because none were about behaviour.
 
