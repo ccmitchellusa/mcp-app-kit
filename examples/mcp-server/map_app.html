@@ -23,6 +23,12 @@
   #map { height: 320px; border-radius: var(--app-radius); border: 1px solid var(--app-border); }
   .meta { padding: .6rem .1rem 0; font-size: .8rem; color: var(--app-muted); }
   .status { padding: 1rem .1rem; font-size: .85rem; color: var(--app-muted); font-style: italic; }
+  .actions { display: flex; align-items: center; gap: .6rem; padding: .5rem .1rem 0; }
+  .actions button { font: inherit; font-size: .8rem; padding: .3rem .6rem; cursor: pointer;
+    color: var(--app-text); background: transparent; border: 1px solid var(--app-border);
+    border-radius: calc(var(--app-radius) / 2); }
+  .actions button:hover { border-color: var(--color-text-info, #2d83a8); }
+  .note { font-size: .75rem; color: var(--app-muted); }
   /* Leaflet tiles are photographic; in dark mode they glare against the chrome.
      A light filter keeps the map legible without pretending to be a dark tile set. */
   @media (prefers-color-scheme: dark) { .leaflet-tile { filter: brightness(.82) contrast(1.05); } }
@@ -32,15 +38,112 @@
   <div id="status" class="status">Waiting for a location…</div>
   <div id="map" hidden></div>
   <div id="meta" class="meta"></div>
+  <!-- Hidden unless a host is actually there. Offering "ask the agent" in a plain
+       browser tab would be a button that silently does nothing. -->
+  <div id="actions" class="actions" hidden>
+    <button id="lookup" type="button">Ask the agent about this spot</button>
+    <span id="note" class="note"></span>
+  </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module">
   import { bridge } from '../../src/client-bridge.js';
 
   let map = null;
-  let marker = null;
+  let markers = [];
 
-  function show({ latitude, longitude, label, zoom }) {
+  // THE APP TALKS BACK
+  // ------------------
+  // A view that only receives is half an app. The extension gives the app three
+  // ways to push: `ui/update-model-context` (tell the model what the user did),
+  // `tools/call` (ask the host to run something), `ui/message`. This demo uses the
+  // first two, because "the user dragged the map somewhere else" is knowledge the
+  // agent cannot get any other way — it cannot see the screen.
+  //
+  // The trap is the ECHO. Leaflet fires `moveend` for its OWN setView calls, so the
+  // naive version reports the host's move straight back as if the user had made it.
+  // The agent then "learns" the location it just sent, and on a host that reacts to
+  // context updates that is an infinite loop. Two guards below, because one is not
+  // enough: `applying` catches the synchronous fire, and the coordinate compare
+  // catches an animated one that lands after the flag is cleared.
+  let hostView = null;
+  let applying = false;
+  let reportTimer = null;
+
+  // THE THIRD GUARD, and the one the other two cannot cover: a RESIZE recentres the
+  // map and fires `moveend` with no user anywhere near it. Measured in VS Code, which
+  // resizes every webview when an editor group opens — two panes emitted "the user
+  // moved the map" at identical timestamps, longitude shifting with the new width
+  // while latitude held perfectly still. Position alone cannot tell that apart from a
+  // drag, so stop inferring intent from the destination and record the GESTURE.
+  // `applying` keeps our own programmatic zooms from setting it.
+  let userMoved = false;
+  function markUser() { if (!applying) userMoved = true; }
+
+  const noteEl = () => document.getElementById('note');
+  function note(text) { noteEl().textContent = text; }
+
+  function applyView(fn) {
+    applying = true;
+    try { fn(); } finally { applying = false; }
+  }
+
+  function isHostView() {
+    if (!hostView) return false;
+    const c = map.getCenter();
+    return Math.abs(c.lat - hostView.latitude) < 1e-6 &&
+           Math.abs(c.lng - hostView.longitude) < 1e-6 &&
+           map.getZoom() === hostView.zoom;
+  }
+
+  function reportMove() {
+    const c = map.getCenter();
+    const z = map.getZoom();
+    document.getElementById('meta').textContent =
+      `moved to ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)} (zoom ${z})`;
+    if (!bridge.isEmbedded()) return;
+    note('telling the agent…');
+    bridge.updateModelContext({
+      content: [{ type: 'text',
+        text: `The user moved the map to ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)} at zoom ${z}.` }],
+      structuredContent: { latitude: c.lat, longitude: c.lng, zoom: z },
+    })
+      .then(() => note('agent notified'))
+      // Surface the refusal. A host that declines is a fact worth seeing; swallowing
+      // it leaves a button that looks like it worked.
+      .catch((err) => note('host declined: ' + err.message));
+  }
+
+  function onMoveEnd() {
+    if (applying || !userMoved || isHostView()) return;
+    // A scroll-wheel zoom fires moveend several times in a second. Report where the
+    // user LANDED, not every frame of getting there.
+    clearTimeout(reportTimer);
+    reportTimer = setTimeout(() => { userMoved = false; reportMove(); }, 250);
+  }
+
+  // ONE code path for one pin or forty. A `{latitude, longitude}` payload is
+  // NORMALISED into a one-element list rather than kept as its own branch: two
+  // branches would drift, and the single-point shape is the one every existing
+  // caller already sends, so it is the one that must not regress.
+  function toMarkers(d) {
+    const ok = (m) => m && Number.isFinite(m.latitude) && Number.isFinite(m.longitude);
+    // `.length` matters: the server sends `markers: []` on EVERY single-location
+    // result, because the field defaults to an empty list. Testing only Array.isArray
+    // would take that branch, return nothing, and leave the view on "Waiting for a
+    // location…" forever with healthy data on the wire — the exact false negative
+    // this kit exists to stop. An empty list means "no list", not "no markers".
+    if (Array.isArray(d.markers) && d.markers.length) return d.markers.filter(ok);
+    return ok(d) ? [d] : [];
+  }
+
+  function show(d) {
+    const list = toMarkers(d);
+    // Nothing plottable. Leave the empty state up rather than clearing to a blank
+    // frame — "Waiting for a location…" is the honest reading of a payload that
+    // carried no coordinates.
+    if (!list.length) return;
+
     const status = document.getElementById('status');
     const el = document.getElementById('map');
     // Leaflet needs a VISIBLE container to size its tiles; initialising it while
@@ -48,29 +151,116 @@
     el.hidden = false;
     status.hidden = true;
 
-    if (!map) {
-      map = L.map(el).setView([latitude, longitude], zoom || 13);
+    const fresh = !map;
+    if (fresh) {
+      map = L.map(el);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         // Attribution is a licence condition of OpenStreetMap data, not decoration.
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(map);
-    } else {
-      map.setView([latitude, longitude], zoom || map.getZoom());
+      map.on('moveend', onMoveEnd);
+      // Every way a person can move this map starts with one of these: drag, wheel,
+      // double-click, keyboard, and the +/- buttons all raise dragstart or zoomstart.
+      // A resize raises neither, which is exactly the distinction being drawn.
+      map.on('dragstart zoomstart', markUser);
     }
 
-    if (marker) marker.remove();
-    marker = L.marker([latitude, longitude]).addTo(map);
-    if (label) marker.bindPopup(String(label)).openPopup();
+    for (const m of markers) m.remove();
+    markers = list.map((m) => {
+      const pin = L.marker([m.latitude, m.longitude]).addTo(map);
+      if (m.label) {
+        // bindPopup, not openPopup, once there is more than one: Leaflet shows a
+        // single popup at a time, so opening them in a loop leaves exactly one open
+        // and silently drops the rest. A tooltip labels every pin on hover.
+        // autoPan OFF. An auto-panning popup MOVES the map, asynchronously, after
+        // `applying` has been cleared — which the echo guard then reads as the user
+        // dragging, and reports a move nobody made. A clipped popup is a cosmetic
+        // problem; a fabricated user action sent to the model is not.
+        pin.bindPopup(String(m.label), { autoPan: false });
+        pin.bindTooltip(String(m.label));
+      }
+      return pin;
+    });
 
-    document.getElementById('meta').textContent =
-      `${label ? label + ' — ' : ''}${Number(latitude).toFixed(5)}, ${Number(longitude).toFixed(5)}`;
-    map.invalidateSize();
+    // FRAMING — inside applyView, ALL of it. fitBounds fires `moveend` exactly as
+    // setView does, so an unwrapped call would report the host's own framing back to
+    // the agent as if the user had panned there. That is the echo loop the guards
+    // above exist to stop, and multi-marker adds a second way into it.
+    //
+    // One marker has no extent to fit: fitBounds on a single point slams to maxZoom
+    // and reads as a bug, so it keeps setView and its explicit zoom.
+    //
+    // SEVERAL markers ignore `zoom` entirely, deliberately. A fitted extent already
+    // IS the answer, and re-applying a zoom afterwards throws it away. Measured: a
+    // server payload carrying the field's default `zoom: 13` alongside five
+    // continents rendered a street-level view of empty ocean, with every pin off
+    // screen and a correct-looking caption underneath. Do not "restore" this.
+    // `animate: false` on EVERY host-initiated move, and invalidateSize inside the
+    // same guard. `applying` is a SYNCHRONOUS flag, so an animated move lands its
+    // `moveend` long after the flag is cleared and is indistinguishable from a drag.
+    // Measured, not theorised: the first animated multi-marker render pushed a
+    // stream of `ui/update-model-context` events reporting moves nobody made.
+    //
+    // invalidateSize comes FIRST and also fires `moveend`. It has to precede the
+    // fit, not follow it: the container only just became visible, so fitting against
+    // its stale size frames the wrong extent.
+    applyView(() => {
+      map.invalidateSize({ pan: false, animate: false });
+      if (list.length === 1) {
+        map.setView([list[0].latitude, list[0].longitude],
+                    d.zoom || list[0].zoom || (fresh ? 13 : map.getZoom()),
+                    { animate: false });
+      } else {
+        map.fitBounds(L.latLngBounds(list.map((m) => [m.latitude, m.longitude])),
+                      { padding: [28, 28], animate: false });
+      }
+    });
+
+    // The echo guard compares the map centre against what the host asked for. With
+    // one marker that is the marker itself — unchanged from before, so the popup's
+    // autoPan cannot make the guard miss. With several there is no such point, so
+    // the framed centre is the only honest answer.
+    if (list.length === 1) {
+      hostView = { latitude: list[0].latitude, longitude: list[0].longitude, zoom: map.getZoom() };
+      markers[0].openPopup();
+    } else {
+      const c = map.getCenter();
+      hostView = { latitude: c.lat, longitude: c.lng, zoom: map.getZoom() };
+    }
+    document.getElementById('actions').hidden = !bridge.isEmbedded();
+
+    const meta = document.getElementById('meta');
+    if (list.length === 1) {
+      const m = list[0];
+      meta.textContent =
+        `${m.label ? m.label + ' — ' : ''}${Number(m.latitude).toFixed(5)}, ${Number(m.longitude).toFixed(5)}`;
+    } else {
+      // The summary WINS when there is one. Prefixing a count produces
+      // "5 locations — 5 locations: Tokyo, London…", because a server that
+      // bothers to summarise a set has already counted it.
+      meta.textContent = d.summary || `${list.length} locations`;
+    }
   }
 
   bridge.onToolResult((result) => {
     const d = result?.structuredContent;
-    if (d && Number.isFinite(d.latitude) && Number.isFinite(d.longitude)) show(d);
+    if (d) show(d);
+  });
+
+  // The other direction: the app ASKS THE HOST to run a tool. In a real client the
+  // host executes it against the MCP server and the result comes back through
+  // onToolResult above — the app never touches the server itself, which is the whole
+  // security model. A preview host that cannot execute tools should REFUSE, and the
+  // note below is where you see it say so.
+  document.getElementById('lookup').addEventListener('click', () => {
+    const c = map.getCenter();
+    note('asking the host to run show_location…');
+    bridge.callTool('show_location', {
+      latitude: c.lat, longitude: c.lng, zoom: map.getZoom(),
+    })
+      .then(() => note('host ran the tool'))
+      .catch((err) => note(err.message));
   });
 
   // No host (opened directly) resolves null rather than hanging, so this page is still

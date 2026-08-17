@@ -42,6 +42,25 @@ async def main():
             assert out.structured_content, (
                 "structuredContent must reach the view -- return a MODEL, not a dict"
             )
+            # SEVERAL locations. Its own call because the single-location result is
+            # not evidence about this path: `markers` is empty there, which is exactly
+            # the shape that once made the view plot nothing.
+            many = await s.call_tool(
+                "show_location", {"places": ["tokyo", "london", "sydney"]}
+            )
+            pins = (many.structured_content or {}).get("markers")
+            print(f"  multi         : {len(pins or [])} markers")
+            assert pins and len(pins) == 3, (
+                "a list of places must come back as a list of markers"
+            )
+            assert all("latitude" in p and "longitude" in p for p in pins), (
+                "every marker needs coordinates, or the view silently drops it"
+            )
+            # The widening must not have stranded single-point readers.
+            assert many.structured_content.get("latitude") == pins[0]["latitude"], (
+                "latitude/longitude must still carry the FIRST marker, so a host or "
+                "view that does not know about `markers` still reads a location"
+            )
             print("\n  all assertions passed")
     # Assert, do not just print: a script that prints and exits 0 is not a check.
     assert ui.get("resourceUri") == "ui://map-demo/location", "tool must declare its view ON THE WIRE"

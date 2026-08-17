@@ -66,6 +66,19 @@ def location_app() -> str:
     return APP_HTML
 
 
+class Marker(BaseModel):
+    """One pin.
+
+    Its own model rather than a bare dict, for the same reason `Location` is one: the
+    generated output schema is what a host and a model READ to understand a result.
+    A `list[dict]` documents itself as "array of object" and tells them nothing.
+    """
+
+    latitude: float = Field(description="Decimal degrees, -90 to 90.")
+    longitude: float = Field(description="Decimal degrees, -180 to 180.")
+    label: str = Field(default="", description="Marker popup text.")
+
+
 class Location(BaseModel):
     """The payload the VIEW receives as `structuredContent`.
 
@@ -85,19 +98,71 @@ class Location(BaseModel):
     label: str = Field(default="", description="Marker popup text.")
     zoom: int = Field(default=13, description="Leaflet zoom level, 1 to 19.")
     summary: str = Field(description="One-line human-readable position.")
+    # ADDITIVE, and the single-point fields above stay populated even when this is
+    # filled: they carry the FIRST marker. So a host, a model, or an older view that
+    # knows nothing about `markers` still reads a valid location instead of a record
+    # with no coordinates in it. Widening a payload should not strand its old readers.
+    markers: list[Marker] = Field(
+        default_factory=list,
+        description=(
+            "Every pin to plot. When more than one is present the view fits them all "
+            "and ignores zoom; when empty the view plots the single latitude/longitude "
+            "above."
+        ),
+    )
+
+
+# REQUIRED, and the failure without it is at import time and total. `from __future__
+# import annotations` (line 28) makes every annotation a string, so `list[Marker]` is a
+# forward reference pydantic resolves lazily. Nothing resolves it before `add_tool()`
+# asks for the output schema, and that raises `Location is not fully defined` — the
+# server never starts, and the traceback names pydantic rather than the import that
+# caused it. Defining Marker above Location is not sufficient; the rebuild is.
+Location.model_rebuild()
 
 
 def show_location(
     place: str | None = None,
+    places: list[str] | None = None,
     latitude: float | None = None,
     longitude: float | None = None,
     label: str | None = None,
     zoom: int = 13,
 ) -> Location:
-    """Show a place on a map.
+    """Show one place, or several, on a map.
 
-    Give either a known place name, or an explicit latitude and longitude.
+    Give a known place name, a list of them, or an explicit latitude and longitude.
     """
+    # SEVERAL PLACES. Resolved first and returned early, because the single-point path
+    # below fills in defaults that make no sense for a set — there is no one label and
+    # no one zoom when the view is going to fit bounds.
+    if places:
+        unknown = [p for p in places if p.strip().lower() not in PLACES]
+        if unknown:
+            # Name every bad one. Reporting only the first turns a fixable mistake into
+            # a round trip per item, which for a model is a retry loop.
+            raise ValueError(
+                f"Unknown place(s): {', '.join(sorted(unknown))}. "
+                "Known places: " + ", ".join(sorted(PLACES))
+            )
+        pins = [
+            Marker(
+                latitude=PLACES[p.strip().lower()][0],
+                longitude=PLACES[p.strip().lower()][1],
+                label=p.strip().title(),
+            )
+            for p in places
+        ]
+        return Location(
+            # The first pin, so a reader that ignores `markers` still gets a location.
+            latitude=pins[0].latitude,
+            longitude=pins[0].longitude,
+            label=pins[0].label,
+            zoom=int(zoom),
+            summary=f"{len(pins)} locations: " + ", ".join(p.label for p in pins),
+            markers=pins,
+        )
+
     key = (place or "").strip().lower()
     if latitude is None or longitude is None:
         if key not in PLACES:
@@ -130,8 +195,8 @@ server.add_tool(
     show_location,
     name="show_location",
     description=(
-        "Show a place on a map. Give either a known place name, or an explicit "
-        "latitude and longitude."
+        "Show one place or several on a map. Give a known place name, a list of "
+        "place names, or an explicit latitude and longitude."
     ),
     meta={
         "ui": {
